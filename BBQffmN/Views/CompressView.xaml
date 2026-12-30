@@ -1,0 +1,446 @@
+<UserControl x:Class="Ffm.Views.CompressView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:Ffm.Controls"
+             AllowDrop="True" PreviewDrop="OnDrop" PreviewDragOver="OnDragOver">
+
+    <!--
+        ═══════════════════ 本页 = 普通模式布局（对齐全页历史截图 22）═══════════════════
+          「文件」      处理文件(可编辑 / 可填 URL) + 浏览… ／ 目标文件 + 序号后缀 + 浏览…
+          「输出参数」  旋转 / 翻转 + 固定码率系数（同一行）
+          「裁剪区域（马赛克 / 裁剪画面）」起点 / 终点 + 宽高，右上角「重置」
+          「选择时间范围」起点时间 / 终点时间 + 时间轴 + 拖拽吸附 + 游标微调
+          「操作」      剪辑 / 马赛克 / 设置封面 / 清除封面 / 截图 / 截点 +
+        四个小标题嵌在卡片左上角的边框线上（Card.Group + GroupCaption）。
+        解释性说明不占版面，全部收进各控件的 ToolTip。
+
+        ⛔ 极简模式（见 MainWindow.cs / CompressView.ApplyCompactMode）只做运行时覆写，
+           不得改动本文件的普通模式尺寸。
+    -->
+
+    <UserControl.Resources>
+        <Style x:Key="Fld" TargetType="TextBlock" BasedOn="{StaticResource T.Label}">
+            <Setter Property="Margin" Value="0,0,8,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+    </UserControl.Resources>
+
+    <!-- 横向滚动一律禁用（普通 + 极简同款）：窗口尺寸是用户锁定的基准（普通 1144），
+         内容必须自己「挤」进视口 —— 靠 TextTrimming 收掉过长的说明文字，
+         绝不出现横向滚动条（否则它会再挤压高度、连带出纵向滚动条）。
+         PageRoot 用 Stretch 让卡片拉满视口，右边不留空。 -->
+    <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled" Padding="0,0,6,0">
+        <!-- 顶部留 8px：给第一张卡骑线标题露在卡片外的上半截腾空间 -->
+        <StackPanel x:Name="PageRoot" Margin="0,8,0,0" HorizontalAlignment="Stretch">
+
+            <!-- ════════ 文件 ════════ -->
+            <Border x:Name="CardFiles" Style="{StaticResource Card.Group}">
+                <StackPanel>
+                    <!-- 标题行：整行（标题「文件」+ 载入图标）用负边距一起顶到卡片上边框线上，
+                         与「裁剪区域」标题行同款写法（见 RowCapCrop）。 -->
+                    <Grid x:Name="RowCapFiles" Margin="0,-30,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <!-- 说明文字挂到标题：这是针对整个「文件」功能框的提示，不占版面 -->
+                        <TextBlock Grid.Column="0" x:Name="CapFiles" Style="{StaticResource GroupCaption}" Text="文件"
+                                   HorizontalAlignment="Left" Margin="0" VerticalAlignment="Center"
+                                   ToolTip="处理文件：可直接键入本地文件路径或网络流地址（如 m3u8 / mp4 URL）。&#10;提示：把文件拖到本页面即可载入；载入后右侧会显示预览与关键帧时间轴。&#10;目标文件：输出文件的完整路径，拖入文件时会自动按源文件名生成。" />
+                        <!-- 小小的「载入播放器中正在播放的视频」图标：字号大小，紧跟在标题「文件」后面。
+                             直接读播放器进程当前打开着的文件（与「无痕 / 清播放记录」无关），点一下即载入。 -->
+                        <Button Grid.Column="1" x:Name="BtnLastOpened" Style="{StaticResource Btn.Icon}"
+                                Content="&#x21BB;" Width="18" Height="18"
+                                MinWidth="0" Padding="0" Margin="0" VerticalAlignment="Center"
+                                Click="OnLoadLastOpened"
+                                AutomationProperties.AutomationId="BtnLastOpened"
+                                ToolTip="载入播放器中正在播放的视频&#10;（直接读播放器进程当前打开的文件，与「无痕模式」无关）" />
+                    </Grid>
+
+                    <Grid x:Name="RowInput" Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Style="{StaticResource Fld}" Text="处理文件" />
+                        <!-- 与旧版一致：输入框可编辑，既可填本地路径，也可直接填 URL / 网络流。
+                             拖放不挂在框上：整页统一在根节点拦（PreviewDrop / PreviewDragOver），
+                             见 OnDragOver 的注释。 -->
+                        <TextBox Grid.Column="1" x:Name="TxtInput"
+                                 LostFocus="OnInputCommit" KeyDown="OnInputKeyDown"
+                                 c:Hint.Tip="处理文件：可直接键入本地文件路径或网络流地址（如 m3u8 / mp4 URL）。&#10;提示：把文件拖到本页面即可载入；载入后右侧会显示预览与关键帧时间轴。" />
+                        <Button Grid.Column="2" x:Name="BtnBrowseInput" Content="浏览…" Margin="8,0,0,0"
+                                Click="OnBrowseInput" ToolTip="从磁盘选择要处理的媒体文件" />
+                    </Grid>
+
+                    <Grid x:Name="RowOutput">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Style="{StaticResource Fld}" Text="目标文件" />
+                        <!-- 目标文件框**没有自己的拖放事件**：拖到它上面 = 拖到页面上，
+                             和「处理文件」框走同一条路（载入该文件、目标名按规则重算）。 -->
+                        <TextBox Grid.Column="1" x:Name="TxtOutput"
+                                 TextChanged="OnOutputTextChanged"
+                                 c:Hint.Tip="输出文件的完整路径。也可直接拖入文件（等同于载入处理文件），目标名会自动按源文件名生成。" />
+                        <TextBlock Grid.Column="2" x:Name="LblSuffix" Style="{StaticResource Fld}" Margin="10,0,6,0"
+                                   Text="序号后缀" />
+                        <c:NumberBox Grid.Column="3" x:Name="NumSuffix" Width="64"
+                                     Minimum="-1" Maximum="9999" Value="-1"
+                                     ValueChanged="OnSuffixChanged"
+                                     Hint="在目标文件名后追加 _序号（从该值开始递增）；-1 表示只加一个下划线。" />
+                        <Button Grid.Column="4" x:Name="BtnBrowseOutput" Content="浏览…" Margin="8,0,0,0"
+                                Click="OnBrowseOutput" ToolTip="另存为…" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- ════════ 输出参数 ════════ -->
+            <Border x:Name="CardParams" Style="{StaticResource Card.Group}">
+                <StackPanel>
+                    <TextBlock x:Name="CapParams" Style="{StaticResource GroupCaption}" Text="输出参数"
+                               HorizontalAlignment="Left"
+                               ToolTip="旋转：旋转为「无」时才能使用裁剪区域，否则坐标会失效。&#10;码率系数：CRF / CQ 值，数值越大压缩率越高、画质越低；留 -1 = 不指定，交给编码器自己决定。&#10;画质：码率系数的快捷方式 —— 选一个档位，左边数字会自动换成当前输出编码对应的值。&#10;输出编码：H.264 / H.265 / AV1、软编 / GPU。&#10;极简模式下画质与输出编码不显示，请到「配置管理 → 输出」里调。" />
+                    <!-- 一行四个参数（R92）：旋转 / 码率系数 / 画质 / 输出编码。
+                         普通模式（1144 宽）塞得下；极简 651 塞不下 —— 画质与编码两个下拉
+                         在 ApplyCompactMode 里隐藏，改到「配置管理 → 输出」里调。 -->
+                    <Grid x:Name="RowRotation">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" MinWidth="0" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <!-- 标签从「旋转 / 翻转」缩成「旋转」：这一行要挤四个参数（R92） -->
+                        <TextBlock Grid.Column="0" x:Name="LblRotation" Style="{StaticResource Fld}" Text="旋转" />
+                        <ComboBox Grid.Column="1" x:Name="CmbRotation" MinWidth="88"
+                                  DisplayMemberPath="Label" SelectedValuePath="Value"
+                                  SelectionChanged="OnRotationChanged"
+                                  ToolTip="旋转 / 翻转。&#10;旋转为「无」时才能使用裁剪区域，否则坐标会失效。" />
+                        <!-- R94：标签会变成「码率系数(28)」/「码率系数(自动)」，比原来的「码率系数」宽 43px，
+                             正好把这一行的富余吃光 —— 旋转下拉被压到 MinWidth(88)，右上角的三角只剩半个。
+                             这里把左右留白收窄、并给标签一个硬上限：文字塞不下就省略号（用户：文字可以不
+                             显示全，但下拉箭头之类的图标不能截断），后面的控件宽度不受标签字数影响。 -->
+                        <TextBlock Grid.Column="2" x:Name="LblCrf" Style="{StaticResource Fld}" Margin="8,0,5,0"
+                                   Text="码率系数" MaxWidth="92" TextTrimming="CharacterEllipsis"
+                                   AutomationProperties.AutomationId="LblCrf" />
+                        <!-- 「（值越大压缩越高）」原为行内说明，按用户要求收进本框悬浮提示 -->
+                        <c:NumberBox Grid.Column="3" x:Name="NumCrf" Width="58"
+                                     Minimum="-1" Maximum="63" Value="-1"
+                                     ValueChanged="OnCrfChanged"
+                                     AutomationProperties.AutomationId="NumCrf"
+                                     Hint="固定码率系数（值越大压缩越高）。&#10;CRF / CQ 值：数值越大压缩率越高、画质越低。&#10;留 -1 = 编码默认，不指定参数（左边标签的括号里就是它实际会用的值，如 码率系数(23)）。&#10;上面的「画质」下拉是它的快捷方式：选一个档位会自动填进这个数值。" />
+                        <TextBlock Grid.Column="4" x:Name="LblQuality" Style="{StaticResource Fld}" Margin="8,0,5,0"
+                                   Text="画质" />
+                        <!-- 画质档位（R92）：本质是「固定码率系数」的跨编码器映射快捷方式，
+                             选档位 = 按当前输出编码查表后写进 NumCrf。见 Services/QualityCatalog.cs -->
+                        <ComboBox Grid.Column="5" x:Name="CmbQuality" Width="104"
+                                  DisplayMemberPath="Label" SelectedValuePath="Id"
+                                  SelectionChanged="OnQualityChanged"
+                                  AutomationProperties.AutomationId="CmbQuality"
+                                  ToolTip="画质档位：选一个档位，左边的「码率系数」会自动换成当前输出编码对应的值。&#10;「编码默认」= 不指定参数，交给编码器自己决定。&#10;手改左边的数字后本项会变成「自定义」。" />
+                        <TextBlock Grid.Column="6" x:Name="LblEncoder" Style="{StaticResource Fld}" Margin="8,0,5,0"
+                                   Text="输出编码" />
+                        <ComboBox Grid.Column="7" x:Name="CmbEncoder" Width="132"
+                                  DisplayMemberPath="Label" SelectedValuePath="Id"
+                                  SelectionChanged="OnEncoderChanged"
+                                  AutomationProperties.AutomationId="CmbEncoderCompress"
+                                  ToolTip="视频重新编码时用的编码器。与「配置管理 → 输出」是同一个设置。&#10;实测同画质（画质档位不变）H.265 体积约为 H.264 的 40%、AV1 约 35%，但编码更慢、老设备可能播不动。&#10;换编码时画质档位不变，码率系数会自动换成新编码对应的值。" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- ════════ 裁剪区域（马赛克 / 裁剪画面） ════════ -->
+            <Border x:Name="CardCrop" Style="{StaticResource Card.Group}">
+                <StackPanel>
+                    <!-- 标题行：整行（含「重置」）一起用负边距顶到卡片上边框线上 -->
+                    <Grid x:Name="RowCapCrop" Margin="0,-27,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" x:Name="CapCrop" Style="{StaticResource GroupCaption}"
+                                   Text="裁剪区域（马赛克 / 裁剪画面）" HorizontalAlignment="Left"
+                                   Margin="0" VerticalAlignment="Center"
+                                   ToolTip="起点 / 终点为裁剪矩形左上角与右下角的原始像素坐标，可直接输入精确坐标。&#10;宽高由起点 / 终点自动算出，不可直接编辑。&#10;注意：旋转为「无」时裁剪坐标才有效。" />
+                        <Button Grid.Column="2" x:Name="BtnResetCrop" Content="重置" Height="24"
+                                MinHeight="24" Padding="12,0" VerticalAlignment="Center"
+                                Click="OnResetCrop"
+                                ToolTip="把起点 / 终点复位为整幅画面" />
+                    </Grid>
+
+                    <!-- 起点 / 终点 / 宽高 / 输出 同一行（宽高只读，由起点终点算出）。
+                         🔴 R102·2 输出分辨率**不许另起一行**：裁剪卡多一行会把整页撑高、
+                         「操作」卡底部选项被顶出窗口（用户原话「我的 ui 布局被你破坏了」）。
+                         位置从三个输入框的星宽里挤：三个 TextBox 各短一截，整页高度不变。 -->
+                    <Grid x:Name="RowCrop" Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Style="{StaticResource Fld}" Text="起点" />
+                        <TextBox Grid.Column="1" x:Name="TxtCropStart"
+                                 FontFamily="{StaticResource MonoFont}"
+                                 LostFocus="OnCropStartCommit" KeyDown="OnCropStartKey"
+                                 c:Hint.Tip="裁剪矩形左上角，格式 X , Y（原始像素）。可直接输入精确坐标。" />
+                        <TextBlock Grid.Column="2" x:Name="LblCropEnd" Style="{StaticResource Fld}" Margin="12,0,6,0" Text="终点" />
+                        <TextBox Grid.Column="3" x:Name="TxtCropEnd"
+                                 FontFamily="{StaticResource MonoFont}"
+                                 LostFocus="OnCropEndCommit" KeyDown="OnCropEndKey"
+                                 c:Hint.Tip="裁剪矩形右下角，格式 X , Y（原始像素）。可直接输入精确坐标。" />
+                        <TextBlock Grid.Column="4" x:Name="LblCropSize" Style="{StaticResource Fld}" Margin="12,0,6,0" Text="宽高" />
+                        <TextBox Grid.Column="5" x:Name="TxtCropSize" IsReadOnly="True"
+                                 TextAlignment="Center"
+                                 c:Hint.Tip="由起点 / 终点自动算出，不可直接编辑。" />
+                        <!-- 输出分辨率（R102）：和裁剪挤同一行 —— 两者都是「改画面尺寸」。
+                             只往下缩：比源小的档位才列出来，放大只会变糊还费码率。
+                             宽度都掐到最小：起点/终点/宽高三个框要留得出「2160 , 3840」。 -->
+                        <TextBlock Grid.Column="6" x:Name="LblScale" Style="{StaticResource Fld}" Margin="8,0,4,0" Text="输出" />
+                        <ComboBox Grid.Column="7" x:Name="CmbScale" Width="116"
+                                  DisplayMemberPath="Label" SelectedValuePath="Id"
+                                  SelectionChanged="OnScaleChanged"
+                                  AutomationProperties.AutomationId="CmbScale"
+                                  ToolTip="把画面缩到指定「短边」（宽高里较小的那个）。&#10;「原始」= 不缩放。&#10;比源还大的档位不会列出来 —— 放大只会变糊，还白费码率。&#10;缩放会重编码视频轨，不能与「流复制」同时用。" />
+                        <TextBlock Grid.Column="8" x:Name="TxtScaleHint" Text="" Margin="6,0,0,0"
+                                   Visibility="Collapsed"
+                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                   AutomationProperties.AutomationId="TxtScaleHint"
+                                   Style="{StaticResource T.Caption}" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- ════════ 选择时间范围 ════════ -->
+            <Border x:Name="CardTime" Style="{StaticResource Card.Group}">
+                <StackPanel>
+                    <!-- 标题行：整行（含同步图标）一起用负边距顶到卡片上边框线上 -->
+                    <Grid x:Name="RowCapTime" Margin="0,-30,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" x:Name="CapTime" Style="{StaticResource GroupCaption}" Text="选择时间范围"
+                                   HorizontalAlignment="Left" Margin="0" VerticalAlignment="Center"
+                                   ToolTip="起点 / 终点时间格式为 hh:mm:ss.fff，是要保留片段的起止时刻。&#10;拖拽吸附：拖拽游标时自动吸附到关键帧或画面转场处，方便按片段边界精确裁剪。" />
+                        <!-- 小小的「同步播放器进度」图标：字号大小，紧跟在标题「选择时间范围」后面。
+                             读系统媒体控件里播放器此刻的位置，填到「起点时间」游标上。
+                             图标＝「→│」：箭头（播放器当前位置）落进竖线（时间轴游标），
+                             与本页其它图标一致走 Path 描边（不依赖任何图标字体 —— 本机那款
+                             Segoe MDL2 的 Sync 码位会渲染成空心方块，已弃用）。
+                             背景必须给卡片底色：标题行是骑在上边框线上的，不给底会被那根线穿过去。 -->
+                        <Button Grid.Column="1" x:Name="BtnSyncPlayer" Style="{StaticResource Btn.Icon}"
+                                Background="{DynamicResource B.Surface}"
+                                Width="18" Height="18" MinWidth="0" Padding="0" Margin="5,0,0,0" VerticalAlignment="Center"
+                                Click="OnSyncFromPlayer"
+                                AutomationProperties.AutomationId="BtnSyncPlayer"
+                                ToolTip="同步播放器进度到起点游标&#10;（读播放器此刻的位置，支持 PotPlayer / VLC / mpv 等已接入系统媒体控件的播放器）">
+                            <Path Width="11" Height="11" Stretch="None"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1.1" StrokeLineJoin="Round"
+                                  Data="M9.5,0.5 V10.5 M0.5,5.5 H7.5 M5,3 L7.5,5.5 L5,8" />
+                        </Button>
+                    </Grid>
+
+                    <Grid x:Name="RowTime" Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Style="{StaticResource Fld}" Text="起点时间" />
+                        <TextBox Grid.Column="1" x:Name="TxtTime1"
+                                 LostFocus="OnTime1Commit" KeyDown="OnTime1Key" PreviewMouseWheel="OnTimeWheel"
+                                 FontFamily="{StaticResource MonoFont}"
+                                 c:Hint.Tip="要保留片段的起点时间，格式 hh:mm:ss.fff。&#10;鼠标悬停在哪一段数字上，滚轮就改哪一段（时 / 分 / 秒 / 毫秒），到边界自动进位。" />
+                        <TextBlock Grid.Column="2" Style="{StaticResource Fld}" Margin="12,0,6,0"
+                                   Text="终点时间" />
+                        <TextBox Grid.Column="3" x:Name="TxtTime2"
+                                 LostFocus="OnTime2Commit" KeyDown="OnTime2Key" PreviewMouseWheel="OnTimeWheel"
+                                 FontFamily="{StaticResource MonoFont}"
+                                 c:Hint.Tip="要保留片段的终点时间，格式 hh:mm:ss.fff。&#10;鼠标悬停在哪一段数字上，滚轮就改哪一段（时 / 分 / 秒 / 毫秒），到边界自动进位。" />
+                    </Grid>
+
+                    <c:DualThumbTimeline x:Name="Timeline" Height="72" Margin="0,0,0,8"
+                                         Value1Changed="OnTimelineValue1" Value2Changed="OnTimelineValue2"
+                                         ViewChanged="OnTimelineViewChanged">
+                        <c:DualThumbTimeline.ToolTip>
+                            <ToolTip>
+                                <StackPanel>
+                                    <TextBlock Text="拖拽首尾游标选择片段" FontWeight="SemiBold" />
+                                    <TextBlock Margin="0,4,0,0" Text="滚轮 = 以光标为中心放大 / 缩小（放大后拖得更精细）" />
+                                    <TextBlock Text="空白处按住左键拖动 = 平移视图" />
+                                    <TextBlock Text="按住 Shift 拖动 = 1/5 灵敏度精细微调" />
+                                    <TextBlock Text="按住 Alt 或 Ctrl 拖动 = 临时关闭吸附" />
+                                    <TextBlock x:Name="TipStepKeys" Text="← / → = 按帧微调所选游标（Shift + ← / → = 10 帧）" />
+                                    <TextBlock x:Name="TipJumpKeys" Text="PageUp / PageDown = 按吸附间隔跨段跳（关键帧 / 转场，没有吸附点则约 1 秒）" />
+                                    <TextBlock x:Name="TipMarkKeys" Text="I = 在当前位置记一个截点" />
+                                    <TextBlock Text="右键 = 缩放菜单" />
+                                </StackPanel>
+                            </ToolTip>
+                        </c:DualThumbTimeline.ToolTip>
+                    </c:DualThumbTimeline>
+
+                    <!-- 悬浮预览浮窗（PotPlayer 式）：鼠标悬在时间轴轨道上时，跟随显示悬浮时刻的那一帧。
+                         帧的取用走 AppCore.RequestHoverFrame（缓存优先，未命中后台单帧抓、移走即作废），
+                         显示与否由 Timeline.HoverMoved 事件驱动 —— 见 OnTimelineHover。 -->
+                    <Popup x:Name="HoverPop" PlacementTarget="{Binding ElementName=Timeline}"
+                           Placement="RelativePoint" AllowsTransparency="True"
+                           PopupAnimation="None" IsHitTestVisible="False">
+                        <Border Background="#E816181C" CornerRadius="4" Padding="3,3,3,2"
+                                BorderBrush="#50FFFFFF" BorderThickness="1">
+                            <StackPanel>
+                                <Image x:Name="HoverImg" Width="160" Stretch="Uniform" />
+                                <TextBlock x:Name="HoverTime" Margin="0,2,0,0"
+                                           Foreground="#C8FFFFFF" FontSize="10.5"
+                                           FontFamily="{StaticResource MonoFont}"
+                                           HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </Border>
+                    </Popup>
+
+                    <Grid x:Name="RowSnap" Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock Grid.Column="0" Style="{StaticResource Fld}" Text="拖拽吸附" />
+                        <ComboBox Grid.Column="1" x:Name="CmbSnap"
+                                  SelectionChanged="OnSnapChanged"
+                                  ToolTip="拖拽游标时自动吸附到关键帧或画面转场处，方便按片段边界精确裁剪。">
+                            <ComboBoxItem Content="关闭吸附" />
+                            <ComboBoxItem Content="关键帧 · 严格量化" />
+                            <ComboBoxItem Content="关键帧 · 靠近吸附" />
+                            <ComboBoxItem Content="转场 · 严格量化" />
+                            <ComboBoxItem Content="转场 · 靠近吸附" />
+                            <ComboBoxItem Content="关键帧+转场 · 严格量化" />
+                            <ComboBoxItem Content="关键帧+转场 · 靠近吸附" />
+                        </ComboBox>
+
+                        <Button Grid.Column="2" x:Name="BtnZoomOut" Content="－" Width="32" Margin="8,0,0,0"
+                                Style="{StaticResource Btn.Icon}" ToolTip="缩小时间轴（可按住连续缩放）"
+                                PreviewMouseLeftButtonDown="OnZoomOutDown"
+                                PreviewMouseLeftButtonUp="OnZoomUp" MouseLeave="OnZoomLeave" />
+                        <Button Grid.Column="3" x:Name="BtnZoomIn" Content="＋" Width="32" Margin="4,0,0,0"
+                                Style="{StaticResource Btn.Icon}" ToolTip="放大时间轴（可按住连续缩放）"
+                                PreviewMouseLeftButtonDown="OnZoomInDown"
+                                PreviewMouseLeftButtonUp="OnZoomUp" MouseLeave="OnZoomLeave" />
+                        <Button Grid.Column="4" x:Name="BtnZoomFit" Content="全" Width="32" Margin="4,0,0,0"
+                                Style="{StaticResource Btn.Icon}" ToolTip="显示完整时长" Click="OnZoomFit" />
+                        <Button Grid.Column="5" x:Name="BtnZoomSel" Content="选" Width="32" Margin="4,0,0,0"
+                                Style="{StaticResource Btn.Icon}" ToolTip="放大到当前选区" Click="OnZoomSelection" />
+                        <!-- AutomationId 只为可测性（零行为改动）：吸附点算完这里才有文本，
+                             空 = 档位选着但没有吸附点。R58 的验收就靠读它区分「选项记没记住」
+                             和「功能有没有真的执行」。 -->
+                        <TextBlock Grid.Column="6" x:Name="LblSnapInfo" Margin="10,0,0,0"
+                                   Style="{StaticResource T.Caption}" VerticalAlignment="Center"
+                                   AutomationProperties.AutomationId="LblSnapInfo"
+                                   TextTrimming="CharacterEllipsis" />
+                    </Grid>
+
+                    <!-- ── 游标微调（逐帧） ── -->
+                    <Grid x:Name="RowFine" Margin="0,0,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock Grid.Column="0" Style="{StaticResource Fld}" Text="游标微调" />
+
+                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                            <RadioButton x:Name="SegThumb1" Content="起点游标" GroupName="FineTarget"
+                                         Style="{StaticResource Btn.Seg}" IsChecked="True"
+                                         Checked="OnFineTargetChanged" ToolTip="微调对象：起点游标" />
+                            <RadioButton x:Name="SegThumb2" Content="终点游标" GroupName="FineTarget"
+                                         Style="{StaticResource Btn.Seg}" Margin="6,0,0,0"
+                                         Checked="OnFineTargetChanged" ToolTip="微调对象：终点游标" />
+                        </StackPanel>
+
+                        <Button Grid.Column="2" x:Name="BtnStepBack" Content="◀ 1 帧" Width="56" Margin="10,0,0,0"
+                                Style="{StaticResource Btn.Icon}" Focusable="False"
+                                ToolTip="起点/所选游标向前一帧（按住可连续微调；按住 Shift 每次 10 帧）"
+                                Click="OnStepClick"
+                                PreviewMouseLeftButtonDown="OnStepBackDown"
+                                PreviewMouseLeftButtonUp="OnStepUp" MouseLeave="OnStepLeave" />
+                        <Button Grid.Column="3" x:Name="BtnStepFwd" Content="1 帧 ▶" Width="56" Margin="4,0,0,0"
+                                Style="{StaticResource Btn.Icon}" Focusable="False"
+                                ToolTip="起点/所选游标向后一帧（按住可连续微调；按住 Shift 每次 10 帧）"
+                                Click="OnStepClick"
+                                PreviewMouseLeftButtonDown="OnStepFwdDown"
+                                PreviewMouseLeftButtonUp="OnStepUp" MouseLeave="OnStepLeave" />
+
+                        <TextBlock Grid.Column="4" x:Name="LblFrameInfo" Margin="12,0,0,0"
+                                   Style="{StaticResource T.Caption}" VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"
+                                   Text="每帧 —" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- ════════ 操作按钮行 ════════ -->
+            <Border x:Name="CardOps" Style="{StaticResource Card}">
+                <StackPanel>
+                    <WrapPanel>
+                        <!-- 主操作按钮都补一个稳定的 AutomationId：可访问性（读屏）与自动化验证都要靠它 -->
+                        <Button x:Name="BtnEdit" Content="剪辑" Margin="0,0,6,6"
+                                Background="{StaticResource B.Accent}" Foreground="{StaticResource B.TextOnAccent}"
+                                Padding="18,7" Click="OnEdit"
+                                AutomationProperties.AutomationId="BtnEdit"
+                                ToolTip="按当前参数开始压缩 / 裁剪" />
+                        <Button x:Name="BtnMosaic" Content="马赛克" Margin="0,0,6,6" Click="OnMosaic"
+                                AutomationProperties.AutomationId="BtnMosaic"
+                                ToolTip="对右侧预览图上框选的裁剪区域打马赛克" />
+                        <Button x:Name="BtnSetCover" Content="设置封面" Margin="0,0,6,6" Click="OnSetCover"
+                                AutomationProperties.AutomationId="BtnSetCover"
+                                ToolTip="把当前预览帧设为输出文件的封面（嵌入视频）" />
+                        <Button x:Name="BtnClearCover" Content="清除封面" Margin="0,0,6,6" Click="OnClearCover"
+                                AutomationProperties.AutomationId="BtnClearCover"
+                                ToolTip="移除已设置的封面" />
+                        <Button x:Name="BtnSnapshot" Content="截图" Margin="0,0,6,6" Click="OnSnapshot"
+                                AutomationProperties.AutomationId="BtnSnapshot"
+                                ToolTip="把当前预览帧保存为图片" />
+                        <Button x:Name="BtnAddSlice" Content="截点 +" Margin="0,0,6,6" Click="OnAddSlicePoint"
+                                AutomationProperties.AutomationId="BtnAddSlice"
+                                ToolTip="把当前起点时间加入右侧截点列表（快捷键 I）。成对后可「切片并合并」。" />
+                        <!-- R84：「一键截点」——只在「拖拽吸附」选中「转场 · …」时出现（极简模式不出现）：
+                             把检测到的转场时间戳一次性写成截点，0 → 转场1 → 转场2 → …… → 片尾，每段一对，
+                             之后「切片并合并 / 单独切片」就能把整片按转场切干净。 -->
+                        <Button x:Name="BtnCutsToSlices" Content="一键截点" Margin="0,0,6,6"
+                                Visibility="Collapsed" Click="OnCutsToSlices"
+                                AutomationProperties.AutomationId="BtnCutsToSlices"
+                                ToolTip="按转场时间戳把整片切成段：0 → 转场1、转场1 → 转场2 …… 最后一对到片尾，每段一对截点。（会替换当前截点列表）" />
+                    </WrapPanel>
+                    <TextBlock x:Name="LblHint" Style="{StaticResource T.Caption}" Margin="0,0,0,0" />
+                </StackPanel>
+            </Border>
+
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

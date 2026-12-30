@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "dgSpecHash": "ZkBltz1ZL6k=",
+  "success": true,
+  "projectFilePath": "D:\\code\\github\\BBQffmN\\BBQffmN.csproj",
+  "expectedPackageFiles": [
+    "C:\\Users\\Administrator\\.nuget\\packages\\microsoft.windows.sdk.net.ref\\10.0.19041.56\\microsoft.windows.sdk.net.ref.10.0.19041.56.nupkg.sha512"
+  ],
+  "logs": []
+}

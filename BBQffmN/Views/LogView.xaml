@@ -1,0 +1,64 @@
+<UserControl x:Class="Ffm.Views.LogView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- 工具栏：标题与按钮各占一列（原来两个 StackPanel 叠在同一个单元格里，
+             日志路径一长就会横穿到按钮下面），路径单独放第二行，过长时省略并挂 tooltip -->
+        <Border Grid.Row="0" x:Name="CardBar" Style="{StaticResource Card}" Margin="0,0,0,10">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Grid.Column="0" x:Name="TtlLog" Style="{StaticResource CardTitle}" Margin="0"
+                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                               Text="执行日志" />
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
+                                Margin="12,0,0,0">
+                        <CheckBox x:Name="ChkFollow" Content="自动滚动" IsChecked="True" VerticalAlignment="Center" />
+                        <Button x:Name="BtnLoadFile" Content="载入文件" Style="{StaticResource Btn.Ghost}" Margin="12,0,0,0"
+                                Click="OnLoadFile" ToolTip="从日志文件重新载入面板"
+                                AutomationProperties.AutomationId="BtnLoadFile" />
+                        <Button x:Name="BtnClearPanel" Content="清空面板" Style="{StaticResource Btn.Ghost}" Margin="6,0,0,0"
+                                Click="OnClearPanel" ToolTip="只清空显示面板，不影响日志文件"
+                                AutomationProperties.AutomationId="BtnClearPanel" />
+                        <Button x:Name="BtnDeleteFile" Content="删除文件" Style="{StaticResource Btn.Danger}" Margin="6,0,0,0"
+                                Click="OnDeleteFile" ToolTip="删除磁盘上的日志文件"
+                                AutomationProperties.AutomationId="BtnDeleteFile" />
+                    </StackPanel>
+                </Grid>
+
+                <TextBlock Grid.Row="1" x:Name="LblFile" Style="{StaticResource T.Caption}"
+                           Margin="0,8,0,0" TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+            </Grid>
+        </Border>
+
+        <Border Grid.Row="1" x:Name="CardLog" Style="{StaticResource Card}" Margin="0,0,0,10" Padding="1">
+            <TextBox x:Name="TxtLog" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
+                     VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                     FontFamily="{StaticResource MonoFont}" FontSize="12"
+                     Background="{DynamicResource B.SurfaceSunken}"
+                     BorderThickness="0" Padding="10,8"
+                     AutomationProperties.AutomationId="TxtLog" />
+        </Border>
+
+        <TextBlock Grid.Row="2" Style="{StaticResource T.Caption}"
+                   Text="日志同时会按「配置管理 → 日志持久化」的设置写入日志文件。" />
+    </Grid>
+</UserControl>

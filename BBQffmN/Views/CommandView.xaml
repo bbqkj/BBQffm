@@ -1,0 +1,59 @@
+<UserControl x:Class="Ffm.Views.CommandView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" x:Name="CardCmd" Style="{StaticResource Card}">
+            <StackPanel>
+                <TextBlock x:Name="TtlCmd" Style="{StaticResource CardTitle}" Text="自定义命令" />
+
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <ComboBox Grid.Column="0" x:Name="CmbCmd" IsEditable="True"
+                              FontFamily="{StaticResource MonoFont}" FontSize="12"
+                              ToolTip="完整的 ffmpeg 参数串，例如：-i &quot;in.mp4&quot; -c copy &quot;out.mp4&quot;"
+                              SelectionChanged="OnPick" />
+                    <Button Grid.Column="1" x:Name="BtnCache" Content="缓存" MinWidth="66" Margin="8,0,0,0"
+                            Click="OnCacheOrDelete" AutomationProperties.AutomationId="BtnCache" />
+                    <Button Grid.Column="2" x:Name="BtnRun" Content="执行" MinWidth="80" Margin="8,0,0,0"
+                            Style="{StaticResource Btn.Primary}" Click="OnRun"
+                            AutomationProperties.AutomationId="BtnRun" />
+                </Grid>
+
+                <TextBlock Style="{StaticResource T.Caption}" Margin="0,8,0,0"
+                           Text="命令会以 ffmpeg.exe 直接执行；ffmpeg 与 ffprobe 必须与主程序位于同一目录。" />
+            </StackPanel>
+        </Border>
+
+        <Border Grid.Row="1" x:Name="CardCache" Style="{StaticResource Card}" Margin="0,0,0,10">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0">
+                    <TextBlock x:Name="TtlCache" Style="{StaticResource CardTitle}" Text="已缓存命令" />
+                    <Button x:Name="BtnDeleteSelected" Content="删除选中" HorizontalAlignment="Right" Margin="0,-4,0,0"
+                            Style="{StaticResource Btn.Ghost}" Click="OnDeleteSelected"
+                            AutomationProperties.AutomationId="BtnDeleteSelected" />
+                </Grid>
+
+                <ListBox Grid.Row="1" x:Name="LstCache" MouseDoubleClick="OnListDoubleClick" />
+            </Grid>
+        </Border>
+
+        <TextBlock Grid.Row="2" x:Name="LblHint" Style="{StaticResource T.Caption}" />
+    </Grid>
+</UserControl>

@@ -1,0 +1,244 @@
+<UserControl x:Class="Ffm.Views.VmafView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             AllowDrop="True" PreviewDrop="OnDrop" PreviewDragOver="OnDragOver">
+
+    <UserControl.Resources>
+        <Style x:Key="Fld" TargetType="TextBlock" BasedOn="{StaticResource T.Label}">
+            <Setter Property="Margin" Value="0,0,8,0" />
+        </Style>
+    </UserControl.Resources>
+
+    <!--
+        ═══════════════════ 画质评估（VMAF，R93）═══════════════════
+          VMAF 是**有参考**指标：源视频当基准，成品逐帧与它比，完全一致 = 100。
+          所以必须是两个文件 —— 单个文件算不出来（无参考模型要 Python + OpenCV，本项目零依赖）。
+
+          页面上三块：① 两个拖放槽 ② 精度 + 开始/中断 ③ 结果（分数 / 结论 / 分段 / 曲线）
+
+          ⛔ 极简模式不改本文件的普通模式尺寸，只由 ApplyCompactMode 运行时覆写。
+             两个槽用 WrapPanel：普通 900 宽能并排，极简 430 宽自动上下堆叠。
+    -->
+
+    <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled" Padding="0,0,6,0">
+        <StackPanel x:Name="PageRoot" Margin="0,8,0,0" HorizontalAlignment="Stretch">
+
+            <!-- ════════ 文件 ════════ -->
+            <Border x:Name="CardFiles" Style="{StaticResource Card.Group}">
+                <StackPanel>
+                    <Grid x:Name="RowCapFiles" Margin="0,-30,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" x:Name="CapFiles" Style="{StaticResource GroupCaption}"
+                                   Text="参与评估的两个文件" HorizontalAlignment="Left" Margin="0"
+                                   ToolTip="参考视频 = 原始文件（基准），待测视频 = 要评估的成品。&#10;VMAF 拿成品逐帧跟基准比，完全一致得 100 分。&#10;两个文件拖到下面任意一个框都行（按落点分配），也可以点框选文件。" />
+                        <Button Grid.Column="2" x:Name="BtnPullFromCompress" Content="带入当前文件" Height="24"
+                                MinHeight="24" Padding="10,0" VerticalAlignment="Center"
+                                Click="OnPullFromCompress"
+                                AutomationProperties.AutomationId="BtnPullFromCompress"
+                                ToolTip="把压缩裁剪页当前的处理文件当「参考」、目标文件当「待测」，连同旋转设置一起带过来。&#10;目标文件必须已经生成，否则会提示。" />
+                    </Grid>
+
+                    <!-- 两列等分（Grid 而不是 WrapPanel）：普通模式内容区只有 ~570 逻辑宽
+                         （窗口 1144 − 导航 196 − 预览列 344），固定 400 宽会直接换行。
+                         极简模式下由 ApplyCompactMode 把第二个框挪到第二行。 -->
+                    <Grid x:Name="SlotGrid">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <Border Grid.Row="0" Grid.Column="0" x:Name="BoxRef" Height="92" Margin="0,0,4,0"
+                                Background="{DynamicResource B.SurfaceSunken}" BorderBrush="{DynamicResource B.Border}"
+                                BorderThickness="1" CornerRadius="6" Cursor="Hand"
+                                MouseLeftButtonUp="OnPickRef"
+                                AutomationProperties.AutomationId="BoxRef"
+                                ToolTip="参考视频（源 / 基准）。点一下选文件，或把文件拖到这里。">
+                            <StackPanel Margin="10,8,10,8">
+                                <TextBlock x:Name="LblRefTitle" Text="参考视频 · 源（基准）"
+                                           FontWeight="SemiBold" />
+                                <TextBlock x:Name="TxtRefName" Text="拖到这里，或点击选择文件"
+                                           TextTrimming="CharacterEllipsis" Margin="0,4,0,0"
+                                           Style="{StaticResource T.Caption}" />
+                                <TextBlock x:Name="TxtRefInfo" Text="" TextTrimming="CharacterEllipsis"
+                                           Style="{StaticResource T.Caption}" Opacity="0.7" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Grid.Row="0" Grid.Column="1" x:Name="BoxDis" Height="92" Margin="4,0,0,0"
+                                Background="{DynamicResource B.SurfaceSunken}" BorderBrush="{DynamicResource B.Border}"
+                                BorderThickness="1" CornerRadius="6" Cursor="Hand"
+                                MouseLeftButtonUp="OnPickDis"
+                                AutomationProperties.AutomationId="BoxDis"
+                                ToolTip="待测视频（成品）。点一下选文件，或把文件拖到这里。">
+                            <StackPanel Margin="10,8,10,8">
+                                <TextBlock x:Name="LblDisTitle" Text="待测视频 · 成品"
+                                           FontWeight="SemiBold" />
+                                <TextBlock x:Name="TxtDisName" Text="拖到这里，或点击选择文件"
+                                           TextTrimming="CharacterEllipsis" Margin="0,4,0,0"
+                                           Style="{StaticResource T.Caption}" />
+                                <TextBlock x:Name="TxtDisInfo" Text="" TextTrimming="CharacterEllipsis"
+                                           Style="{StaticResource T.Caption}" Opacity="0.7" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- ════════ 评估 ════════ -->
+            <Border x:Name="CardRun" Style="{StaticResource Card.Group}">
+                <StackPanel>
+                    <TextBlock x:Name="CapRun" Style="{StaticResource GroupCaption}" Text="评估"
+                               HorizontalAlignment="Left" Margin="0,-30,0,10"
+                               ToolTip="评估精度决定抽几段、缩到多大算分。&#10;抽得越少越快，误差越大 —— 快评误差约 ±2~3 分，全片最准但耗时约为片长的 2 倍。&#10;注意：VMAF 是模型预测值，不是绝对刻度 —— 同一个文件自己跟自己比约 99.6 分（不是 100）。" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Style="{StaticResource Fld}" Text="评估精度" />
+                        <ComboBox Grid.Column="1" x:Name="CmbPrecision" Width="300"
+                                  DisplayMemberPath="Label" SelectedValuePath="Id"
+                                  SelectionChanged="OnPrecisionChanged"
+                                  AutomationProperties.AutomationId="CmbPrecision"
+                                  ToolTip="抽 3 段各 1 秒缩到 1080p 算分 ≈ 4 秒，误差 ±2~3 分；&#10;全片逐帧比对最准，但耗时约为片长的 2 倍。" />
+                        <TextBlock Grid.Column="2" x:Name="LblEstimate" Text="预计 --"
+                                   VerticalAlignment="Center" Margin="12,0,12,0"
+                                   Style="{StaticResource T.Caption}" />
+                        <Button Grid.Column="3" x:Name="BtnRun" Content="开始评估" Width="110"
+                                Click="OnRun"
+                                AutomationProperties.AutomationId="BtnRun" />
+                    </Grid>
+
+                    <CheckBox x:Name="ChkNoRef" Margin="0,8,0,0"
+                              HorizontalAlignment="Left"
+                              Content="非同源对比（两个文件不是同一段内容时用）"
+                              Checked="OnNoRefChanged" Unchecked="OnNoRefChanged"
+                              AutomationProperties.AutomationId="ChkNoRef"
+                              ToolTip="VMAF 要求两个文件是同一段内容（一个是另一个的压缩版）。&#10;如果两份来自不同渠道、起点/时长/内容都不完全对得上，VMAF 分数没有意义 ——&#10;勾上这个就跳过 VMAF，改测各自的无参考质量指标（块效应 / 模糊度 / 真实细节 / 每像素比特），&#10;给并排结论「谁在哪一项更好」，而不是硬凑一个总分。&#10;全程本机 ffmpeg 计算，不上传、不联网。" />
+
+                    <ProgressBar x:Name="BarRun" Height="4" Margin="0,10,0,0" Minimum="0" Maximum="1"
+                                 Value="0" Visibility="Collapsed" />
+                    <TextBlock x:Name="TxtStatus" Text="把两个文件拖进来后点「开始评估」。"
+                               Margin="0,8,0,0" TextWrapping="Wrap"
+                               AutomationProperties.AutomationId="TxtStatus"
+                               Style="{StaticResource T.Caption}" />
+                </StackPanel>
+            </Border>
+
+            <!-- ════════ 压缩建议（R102）════════ -->
+            <!-- 只要**一个**文件：源就够。判有效分辨率 → 试压 → 给参数和体积。
+                 不需要第二个文件，所以放在「评估」卡下面单独一块，别跟双文件流程混。 -->
+            <Border x:Name="CardAdvice" Style="{StaticResource Card.Group}">
+                <StackPanel>
+                    <TextBlock x:Name="CapAdvice" Style="{StaticResource GroupCaption}" Text="压缩建议"
+                               HorizontalAlignment="Left" Margin="0,-30,0,10"
+                               ToolTip="只分析「参考视频」这一个文件，回答「怎么压最省又不影响观看」。&#10;&#10;① 先把源降到 1080 再放大回原尺寸，跟原片比 VMAF —— 分数很高就说明这个 4K 是放大的（假高清），降下来几乎不亏。&#10;② 各档分辨率先粗压一次，再按实测斜率把 CRF 推算到 92 分线上，最多精调两档。&#10;③ 同一段跟源算 VMAF，给的是「压完掉几分」；体积按样本码率折算全片。&#10;&#10;全程本机 ffmpeg 计算，不上传、不联网。" />
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Row="0" Grid.Column="0" Style="{StaticResource Fld}" Text="精度" />
+                        <ComboBox Grid.Row="0" Grid.Column="1" x:Name="CmbAdvicePrec" Width="210"
+                                  DisplayMemberPath="Label" SelectedValuePath="Id"
+                                  SelectionChanged="OnAdvicePrecChanged"
+                                  AutomationProperties.AutomationId="CmbAdvicePrec"
+                                  ToolTip="压缩建议每档都要「真压一遍」再算分，所以「又快又准」不可能同时给。&#10;超快 ≈ 0.3 秒样本 + 只比两档；快 ≈ 0.5 秒样本 + 全档；标准 ≈ 1 秒样本 + 精调两轮。&#10;分数误差：超快 ±2~3 分、快 ±1.5 分、标准 ±1 分。" />
+                        <TextBlock Grid.Row="0" Grid.Column="2" x:Name="LblAdviceEstimate" Text="预计 --"
+                                   VerticalAlignment="Center" Margin="10,0,10,0"
+                                   TextTrimming="CharacterEllipsis"
+                                   AutomationProperties.AutomationId="LblAdviceEstimate"
+                                   Style="{StaticResource T.Caption}" />
+                        <Button Grid.Row="0" Grid.Column="3" x:Name="BtnAdvice" Content="分析参考视频" Width="110"
+                                Click="OnAdvice"
+                                AutomationProperties.AutomationId="BtnAdvice"
+                                ToolTip="对着「参考视频」槽里的文件跑一次分析。&#10;耗时看上面的精度档（4K 源超快约 15 秒、快约 30 秒、标准约 1 分钟）。&#10;跑的过程中按钮会变成「中断」。" />
+                        <TextBlock Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="4"
+                                   x:Name="TxtAdviceStatus" Text=""
+                                   Margin="0,6,0,0" TextWrapping="Wrap"
+                                   AutomationProperties.AutomationId="TxtAdviceStatus"
+                                   Style="{StaticResource T.Caption}" />
+                    </Grid>
+                    <ProgressBar x:Name="BarAdvice" Height="4" Margin="0,8,0,0" Minimum="0" Maximum="3"
+                                 Value="0" Visibility="Collapsed" />
+                    <TextBlock x:Name="TxtAdvice" Text="" Margin="0,6,0,0" TextWrapping="Wrap"
+                               AutomationProperties.AutomationId="TxtAdvice"
+                               Visibility="Collapsed" />
+                    <!-- 逐档对照表（R102）：整块由代码生成。试过的每一档一行，
+                         最后一列打「推荐」标记 —— 光给一句结论看不出为什么选它。 -->
+                    <Grid x:Name="AdviceGrid" Margin="0,8,0,0" Visibility="Collapsed"
+                          AutomationProperties.AutomationId="AdviceGrid" />
+                    <Button x:Name="BtnApplyAdvice" Content="填入压缩页" Width="110"
+                            HorizontalAlignment="Left" Margin="0,8,0,0"
+                            Visibility="Collapsed" Click="OnApplyAdvice"
+                            AutomationProperties.AutomationId="BtnApplyAdvice"
+                            ToolTip="把建议的分辨率 / 编码 / CRF 一次填进压缩页，并跳过去。&#10;缩放会重编码视频轨，不能和「流复制」同时用。" />
+                </StackPanel>
+            </Border>
+
+            <!-- ════════ 结果 ════════ -->
+            <Border x:Name="CardResult" Style="{StaticResource Card.Group}">
+                <StackPanel>
+                    <TextBlock x:Name="CapResult" Style="{StaticResource GroupCaption}" Text="结果"
+                               HorizontalAlignment="Left" Margin="0,-30,0,10"
+                               ToolTip="分数含义：&gt;95 看不出来；90~95 细看才有；80~90 能察觉；&lt;80 明显变差。&#10;同时给「最低分段分」—— 均分 99 但有一段破相，等于没说。" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Grid.Column="0" x:Name="TxtScore" Text="--" FontSize="40"
+                                   FontWeight="SemiBold" VerticalAlignment="Center" MinWidth="120"
+                                   AutomationProperties.AutomationId="TxtScore" />
+                        <!-- 结论与分数同行（右侧），明细单独占满一行：
+                             极简下内容区只有 ~339 宽，明细挤在分数右边只剩 211 → 长句要折 5~6 行，
+                             418 高的窗口会把「结果」卡顶出可视区（纵向滚动条是 Disabled，滚不到）。 -->
+                        <TextBlock Grid.Row="0" Grid.Column="1" x:Name="TxtVerdict" Text=""
+                                   TextWrapping="Wrap" VerticalAlignment="Center" Margin="8,0,0,0"
+                                   AutomationProperties.AutomationId="TxtVerdict" />
+                        <TextBlock Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2"
+                                   x:Name="TxtDetail" Text="" Margin="0,4,0,0" TextWrapping="Wrap"
+                                   Style="{StaticResource T.Caption}" />
+                    </Grid>
+
+                    <!-- 无参考并排表（非同源模式）：整块由代码生成，列宽固定 -->
+                    <StackPanel x:Name="NoRefPanel" Visibility="Collapsed" Margin="0,8,0,0">
+                        <Grid x:Name="NoRefGrid" AutomationProperties.AutomationId="NoRefGrid" />
+                        <TextBlock x:Name="TxtNoRefNote" Text="" Margin="0,6,0,0"
+                                   TextWrapping="Wrap" Style="{StaticResource T.Caption}" />
+                    </StackPanel>
+
+                    <!-- 时间轴曲线：所有精度档都画（抽样档在各自的时间位置上分段显示，
+                         段与段之间的空白就是「没抽到」的地方，不做连线） -->
+                    <TextBlock x:Name="ChartHint" Text="" Margin="0,10,0,0"
+                               Style="{StaticResource T.Caption}" Visibility="Collapsed" />
+                    <Canvas x:Name="Chart" Height="96" Margin="0,3,0,0" ClipToBounds="True"
+                            Visibility="Collapsed" Background="{DynamicResource B.SurfaceSunken}"
+                            AutomationProperties.AutomationId="Chart" />
+                </StackPanel>
+            </Border>
+
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

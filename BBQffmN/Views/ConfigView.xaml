@@ -1,0 +1,471 @@
+<UserControl x:Class="Ffm.Views.ConfigView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <UserControl.Resources>
+        <Style x:Key="Fld" TargetType="TextBlock" BasedOn="{StaticResource T.Label}">
+            <Setter Property="Margin" Value="0,0,10,0" />
+        </Style>
+    </UserControl.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
+        <StackPanel>
+
+            <!-- ════════ 常规 ════════ -->
+            <Border x:Name="CardGeneral" Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock x:Name="TtlGeneral" Style="{StaticResource CardTitle}" Text="常规" />
+                    <WrapPanel>
+                        <CheckBox x:Name="ChkFitWindow" Content="图框适应（横向视频自动加宽预览）"
+                                  Width="330" Checked="OnOptionChanged" Unchecked="OnOptionChanged" />
+                        <CheckBox x:Name="ChkLogPersist" Content="日志持久化（写入日志文件）"
+                                  Width="260" Checked="OnOptionChanged" Unchecked="OnOptionChanged"
+                                  AutomationProperties.AutomationId="ChkLogPersist" />
+                    </WrapPanel>
+                    <CheckBox x:Name="ChkRecycle" Content="删除原视频进回收站（勾选后处理完成会把源文件送进回收站）"
+                              Checked="OnOptionChanged" Unchecked="OnOptionChanged" />
+                    <CheckBox x:Name="ChkRememberSnap" Content="记住拖拽吸附选项（勾选后换视频 / 重启程序都不变）"
+                              Checked="OnOptionChanged" Unchecked="OnOptionChanged"
+                              AutomationProperties.AutomationId="ChkRememberSnap" />
+                    <TextBlock Style="{StaticResource T.Caption}" Margin="0,5,0,0" TextWrapping="Wrap"
+                               Text="对应压缩剪辑页的「拖拽吸附」下拉。不勾选（默认，与旧版一致）：每载入一个新视频都回到「关闭吸附」；勾选后：该档位跨视频、跨重启保持不变。" />
+                </StackPanel>
+            </Border>
+
+            <!-- ════════ 帧读取方案 ════════ -->
+            <Border x:Name="CardFrameRead" Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock x:Name="TtlFrameRead" Style="{StaticResource CardTitle}" Text="帧读取方案（时间轴吸附用）" />
+                    <RadioButton x:Name="RadFrameLegacy" GroupName="FrameRead" Checked="OnFrameReadChanged"
+                                 Content="旧方案（帧层逐帧遍历 · 与旧版一致，长片较慢）"
+                                 AutomationProperties.AutomationId="RadFrameLegacy" />
+                    <RadioButton x:Name="RadFramePacket" GroupName="FrameRead" Checked="OnFrameReadChanged"
+                                 Content="方案一（只读 packet 标志 · 不解帧，约快 3~4 倍）"
+                                 AutomationProperties.AutomationId="RadFramePacket" />
+                    <RadioButton x:Name="RadFrameStss" GroupName="FrameRead" Checked="OnFrameReadChanged"
+                                 Content="方案三（直读 MP4 索引 · 毫秒级，仅 mp4 / mov）"
+                                 AutomationProperties.AutomationId="RadFrameStss" />
+                    <RadioButton x:Name="RadFrameComposite" GroupName="FrameRead" Checked="OnFrameReadChanged"
+                                 Content="复合方案（推荐：索引 → packet → 旧方案 逐级回退）"
+                                 AutomationProperties.AutomationId="RadFrameComposite" />
+                    <TextBlock Style="{StaticResource T.Caption}" Margin="0,6,0,0" TextWrapping="Wrap"
+                               Text="三种方式拿到的关键帧完全相同，区别只在读取途径。任一档不可用（非 mp4 / 无索引 / 探测失败）都会自动回退，最终必定退到旧方案，所以选哪个都不会「读不出来」。未主动选择时保持旧方案。" />
+                </StackPanel>
+            </Border>
+
+            <!-- ════════ 快速剪辑（开关与三种方式同属一个模块，两向联动）════════ -->
+            <Border x:Name="CardFastCut" Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock x:Name="TtlFastCut" Style="{StaticResource CardTitle}" Text="快速剪辑" />
+                    <CheckBox x:Name="ChkFastCut" Content="开启（关键帧不编码，仅按关键帧裁剪，速度极快）"
+                              Checked="OnFastCutToggle" Unchecked="OnFastCutToggle"
+                              ToolTip="取消勾选会同时清空下面三种方式；选中任意一种方式会自动勾上本项" />
+                    <RadioButton x:Name="RadFrameSync" Content="帧同步（粗略 · 极速，纯流复制）"
+                                 GroupName="FastCut" Checked="OnFastCutChanged" />
+                    <RadioButton x:Name="RadFullEncode" Content="全段编码（精确 · 略慢，逐帧重编码）"
+                                 GroupName="FastCut" Checked="OnFastCutChanged" />
+                    <RadioButton x:Name="RadSmart" Content="智能编码（精确 · 略快，自动对齐关键帧区间）"
+                                 GroupName="FastCut" Checked="OnFastCutChanged" />
+                </StackPanel>
+            </Border>
+
+            <!-- ════════ 输出 ════════ -->
+            <Border x:Name="CardOutput" Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock x:Name="TtlOutput" Style="{StaticResource CardTitle}" Text="输出" />
+
+                    <!-- R92：输出编码 + 画质档位。普通模式下这两项在「压缩裁剪 → 输出参数」那一行
+                         也有一份（同一组 core 字段，双向同步）；极简模式压缩页放不下，只在这里调。 -->
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Style="{StaticResource Fld}" Text="输出编码"
+                                   VerticalAlignment="Center" />
+                        <ComboBox Grid.Column="1" x:Name="CmbEncoder" Width="200"
+                                  DisplayMemberPath="Label" SelectedValuePath="Id"
+                                  SelectionChanged="OnEncoderChanged"
+                                  AutomationProperties.AutomationId="CmbEncoder"
+                                  ToolTip="视频重新编码时用的编码器。同画质 H.265 体积约为 H.264 的 60~70%，AV1 更小，但编码更慢、老设备可能播不动。&#10;「帧同步快速剪辑 / m3u8」是纯流复制，不受这里影响；智能剪辑只能输出 H.264。" />
+                        <TextBlock Grid.Column="2" Style="{StaticResource Fld}" Text="画质"
+                                   Margin="18,0,10,0" VerticalAlignment="Center" />
+                        <ComboBox Grid.Column="3" x:Name="CmbQuality" Width="120"
+                                  DisplayMemberPath="Label" SelectedValuePath="Id"
+                                  SelectionChanged="OnQualityChanged"
+                                  AutomationProperties.AutomationId="CmbQualityConfig"
+                                  ToolTip="输出画质档位。每个档位对每种编码各有一个 CRF / CQ 值（H.264 23 / H.265 28 / AV1 35 是同一个档）。&#10;「编码默认」= 不指定参数，交给编码器自己决定（旧版行为）。&#10;改动会即时同步到压缩页的「码率系数」。" />
+                    </Grid>
+
+                    <!-- R106 用户要求：输出文件夹（优先级高于压缩剪辑页的目标文件路径） -->
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Style="{StaticResource Fld}" Text="输出文件夹"
+                                   VerticalAlignment="Center" />
+                        <TextBox Grid.Column="1" x:Name="TxtOutputDir" TextChanged="OnOutputDirChanged"
+                                 AllowDrop="True"
+                                 PreviewDragOver="OnOutputDirDragOver" PreviewDrop="OnOutputDirDrop"
+                                 AutomationProperties.AutomationId="TxtOutputDir"
+                                 ToolTip="勾选右边「启用」后生效：把目标文件的文件夹部分整体换成这里，文件名不变。&#10;也可以直接把文件夹拖进这个框。" />
+                        <CheckBox Grid.Column="2" x:Name="ChkOutputDir" Content="启用" Width="66"
+                                  Margin="10,0,0,0" VerticalAlignment="Center"
+                                  Checked="OnOptionChanged" Unchecked="OnOptionChanged"
+                                  AutomationProperties.AutomationId="ChkOutputDir"
+                                  ToolTip="不勾选 = 禁用：输出仍写在「目标文件」那个路径里（与旧版一致）" />
+                    </Grid>
+
+                    <TextBlock Style="{StaticResource T.Caption}" Margin="0,0,0,8" TextWrapping="Wrap"
+                               Text="启用后优先级高于压缩剪辑页的「目标文件」：只换文件夹，文件名照旧。例：目标 D:\片\a_1.mp4 + 这里 E:\成品 → E:\成品\a_1.mp4。留空等于不生效；目标框里手填 / 另存为选的路径不会被顶掉。" />
+
+                    <WrapPanel>
+                        <CheckBox x:Name="ChkSuffixMp4" Content="后缀改 mp4" Width="180"
+                                  Checked="OnOptionChanged" Unchecked="OnOptionChanged" />
+                        <CheckBox x:Name="ChkSuffixJpg" Content="后缀改 jpg" Width="180"
+                                  Checked="OnOptionChanged" Unchecked="OnOptionChanged" />
+                        <CheckBox x:Name="ChkUniformRes" Content="统一参数分辨率（切片合并专用）" Width="300"
+                                  Checked="OnOptionChanged" Unchecked="OnOptionChanged" />
+                        <CheckBox x:Name="ChkM3u8" Content="允许加载扩展名（本地 m3u8 专用）" Width="300"
+                                  Checked="OnOptionChanged" Unchecked="OnOptionChanged" />
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- ════════ 预览 ════════ -->
+            <Border x:Name="CardPreview" Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock x:Name="TtlPreview" Style="{StaticResource CardTitle}" Text="预览" />
+
+                    <!-- ── ⓪ 全片内存缓存（R108，普通 / 大视频通用）── -->
+                    <CheckBox x:Name="ChkFullMemCache" Content="全片内存缓存（打开视频后自动把整片铺进内存）"
+                              Checked="OnOptionChanged" Unchecked="OnOptionChanged"
+                              AutomationProperties.AutomationId="ChkFullMemCache" />
+                    <TextBlock Style="{StaticResource T.Caption}" Margin="0,4,0,0" TextWrapping="Wrap"
+                               Text="勾上后每部片子一打开就在空闲时整片铺进内存（右下角显示「缓存 xx% · 内存」），铺满后拖动零解码；用户一动就让路，不抢前台 CPU。占用量受下面两处「内存上限」限制 —— 片长超过上限会边铺边淘汰旧帧，要整片都留住就把上限调大。占用的内存会持续到换片为止；不勾则随时可以取消，「缓存区间」已经拉到「全片」时此项没有额外作用。" />
+                    <Border Height="1" Background="{DynamicResource B.Border}" Margin="0,10,0,8" />
+
+                    <!-- ── ① 降级预览 ── -->
+                    <TextBlock FontSize="12" FontWeight="SemiBold" Margin="0,0,0,6" Text="降级预览" />
+                    <CheckBox x:Name="ChkHeavyPreview" Content="降级预览（大视频自动降低预览刷新频率，优先压住 CPU）"
+                              Checked="OnOptionChanged" Unchecked="OnOptionChanged"
+                              AutomationProperties.AutomationId="ChkHeavyPreview" />
+
+                    <Grid Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Style="{StaticResource Fld}" Text="缓存路径" />
+                        <TextBox Grid.Column="1" x:Name="TxtPreviewCache" TextChanged="OnPreviewCachePathChanged"
+                                 AutomationProperties.AutomationId="TxtPreviewCache" />
+                    </Grid>
+
+                    <TextBlock Style="{StaticResource T.Caption}" Margin="0,6,0,0" TextWrapping="Wrap"
+                               Text="降级预览：大像素率 / 单帧解码很贵的视频（如 4K60）自动切换——拖动时不再解码，停稳后才补一帧精确图；普通视频完全不受影响。&#10;缓存路径：普通视频磁盘缓存与大视频磁盘缓存共用的目录（一个视频一个 .fpc 文件，文件名带宽度与步长，两套参数天然落不同的文件）。默认是日志同级的 cache 文件夹，可改成绝对路径或相对路径（相对日志目录）。" />
+
+                    <!-- ── ② 普通视频缓存（未降级时用这一套）── -->
+                    <Border Height="1" Background="{DynamicResource B.Border}" Margin="0,10,0,8" />
+                    <TextBlock FontSize="12" FontWeight="SemiBold" Margin="0,0,0,4" Text="普通视频缓存" />
+                    <CheckBox x:Name="ChkNormalDiskCache" Content="普通视频磁盘缓存（空闲时后台铺满整片落盘，下次打开直接读盘）"
+                              Checked="OnOptionChanged" Unchecked="OnOptionChanged"
+                              AutomationProperties.AutomationId="ChkNormalDiskCache" />
+
+                    <Grid Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Style="{StaticResource Fld}" Text="内存上限"
+                                   VerticalAlignment="Center"
+                                   ToolTip="内存缓存最多占多少 MB（超出就按「最久未用」淘汰旧帧）。默认 256MB；160 宽一帧约 2KB，256MB ≈ 12 万帧" />
+                        <Slider Grid.Column="1" x:Name="SldNormalMemBudget" Minimum="32" Maximum="2048"
+                                IsSnapToTickEnabled="True" TickFrequency="32"
+                                SmallChange="32" LargeChange="128"
+                                VerticalAlignment="Center" Margin="0,0,8,0"
+                                ValueChanged="OnPreviewSliderChanged"
+                                AutomationProperties.AutomationId="SldNormalMemBudget" />
+                        <TextBlock Grid.Column="2" x:Name="LblNormalMemBudget" Width="76"
+                                   TextAlignment="Right" VerticalAlignment="Center"
+                                   Style="{StaticResource T.Caption}" />
+                    </Grid>
+
+                    <Grid Margin="0,2,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Style="{StaticResource Fld}" Text="缓存区间"
+                                   VerticalAlignment="Center"
+                                   ToolTip="缓存区间：悬浮 / 拖动时把当前点周围多长的一段铺进内存。档位：100ms/200ms/500ms → 1~10 秒 → 20/30/60/120/240/300/600 秒；最左=1帧（只留现场单帧）；最右=全片（整片铺进内存，右下角出现缓存进度·内存）" />
+                        <!-- R75：档位下标滑块 —— 0=1帧，1..18=档位表，19=全片；Maximum 在
+                             SetupPreviewSliders 里按 MemorySpanChoices.Length+1 同步（XAML 里的
+                             21 是 R73 的旧表长，R74 删了 7s/9s 之后没跟着改 → 末尾出现三个「全片」） -->
+                        <Slider Grid.Column="1" x:Name="SldNormalMemSpan" Minimum="0" Maximum="19"
+                                IsSnapToTickEnabled="True" TickFrequency="1"
+                                SmallChange="1" LargeChange="3"
+                                VerticalAlignment="Center" Margin="0,0,8,0"
+                                ValueChanged="OnPreviewSliderChanged"
+                                AutomationProperties.AutomationId="SldNormalMemSpan" />
+                        <TextBlock Grid.Column="2" x:Name="LblNormalMemSpan" Width="76"
+                                   TextAlignment="Right" VerticalAlignment="Center"
+                                   Style="{StaticResource T.Caption}" />
+                    </Grid>
+
+                    <Grid Margin="0,2,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Style="{StaticResource Fld}" Text="宽度"
+                                   VerticalAlignment="Center" />
+                        <Slider Grid.Column="1" x:Name="SldNormalWidth" Minimum="160" Maximum="640"
+                                IsSnapToTickEnabled="True" TickFrequency="16"
+                                SmallChange="16" LargeChange="80"
+                                VerticalAlignment="Center" Margin="0,0,8,0"
+                                ValueChanged="OnPreviewSliderChanged"
+                                AutomationProperties.AutomationId="SldNormalWidth" />
+                        <TextBlock Grid.Column="2" x:Name="LblNormalWidth" Width="76"
+                                   TextAlignment="Right" VerticalAlignment="Center"
+                                   Style="{StaticResource T.Caption}" />
+                    </Grid>
+
+                    <Grid Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Style="{StaticResource Fld}" Text="密度"
+                                   VerticalAlignment="Center" />
+                        <Slider Grid.Column="1" x:Name="SldNormalFps" Minimum="1" Maximum="11"
+                                IsSnapToTickEnabled="True" TickFrequency="1"
+                                SmallChange="1" LargeChange="2"
+                                VerticalAlignment="Center" Margin="0,0,8,0"
+                                ValueChanged="OnPreviewSliderChanged"
+                                AutomationProperties.AutomationId="SldNormalFps" />
+                        <TextBlock Grid.Column="2" x:Name="LblNormalFps" Width="76"
+                                   TextAlignment="Right" VerticalAlignment="Center"
+                                   Style="{StaticResource T.Caption}" />
+                    </Grid>
+
+                    <Grid Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Style="{StaticResource Fld}" Text="线程"
+                                   VerticalAlignment="Center" />
+                        <Slider Grid.Column="1" x:Name="SldNormalThreads" Minimum="1" Maximum="12"
+                                IsSnapToTickEnabled="True" TickFrequency="1"
+                                SmallChange="1" LargeChange="2"
+                                VerticalAlignment="Center" Margin="0,0,8,0"
+                                ValueChanged="OnPreviewSliderChanged"
+                                AutomationProperties.AutomationId="SldNormalThreads" />
+                        <TextBlock Grid.Column="2" x:Name="LblNormalThreads" Width="76"
+                                   TextAlignment="Right" VerticalAlignment="Center"
+                                   Style="{StaticResource T.Caption}" />
+                    </Grid>
+
+                    <!-- ── ③ 大视频缓存（降级后使用）── -->
+                    <Border Height="1" Background="{DynamicResource B.Border}" Margin="0,10,0,8" />
+                    <TextBlock FontSize="12" FontWeight="SemiBold" Margin="0,0,0,4" Text="大视频缓存（降级后使用）" />
+                    <TextBlock Style="{StaticResource T.Caption}" Margin="0,0,0,2" TextWrapping="Wrap"
+                               Text="4K60 这类片子单帧解码就要 1 秒，所以单独一套参数（R79 起默认与普通一致：10 帧/不限线程）。切换降级时自动换用这套参数和对应的缓存文件。" />
+                    <CheckBox x:Name="ChkHeavyDiskCache" Content="大视频磁盘缓存（空闲时把整片预解码落盘，下次打开直接读盘）"
+                              Checked="OnOptionChanged" Unchecked="OnOptionChanged"
+                              AutomationProperties.AutomationId="ChkHeavyDiskCache" />
+
+                    <Grid Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Style="{StaticResource Fld}" Text="内存上限"
+                                   VerticalAlignment="Center"
+                                   ToolTip="内存缓存最多占多少 MB（超出就按「最久未用」淘汰旧帧）。默认 256MB" />
+                        <Slider Grid.Column="1" x:Name="SldHeavyMemBudget" Minimum="32" Maximum="2048"
+                                IsSnapToTickEnabled="True" TickFrequency="32"
+                                SmallChange="32" LargeChange="128"
+                                VerticalAlignment="Center" Margin="0,0,8,0"
+                                ValueChanged="OnPreviewSliderChanged"
+                                AutomationProperties.AutomationId="SldHeavyMemBudget" />
+                        <TextBlock Grid.Column="2" x:Name="LblHeavyMemBudget" Width="76"
+                                   TextAlignment="Right" VerticalAlignment="Center"
+                                   Style="{StaticResource T.Caption}" />
+                    </Grid>
+
+                    <Grid Margin="0,2,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Style="{StaticResource Fld}" Text="缓存区间"
+                                   VerticalAlignment="Center"
+                                   ToolTip="缓存区间：悬浮 / 拖动时把当前点周围多长的一段铺进内存。档位：100ms/200ms/500ms → 1~10 秒 → 20/30/60/120/240/300/600 秒；最左=1帧（只留现场单帧）；最右=全片（整片铺进内存，右下角出现缓存进度·内存）" />
+                        <Slider Grid.Column="1" x:Name="SldHeavyMemSpan" Minimum="0" Maximum="19"
+                                IsSnapToTickEnabled="True" TickFrequency="1"
+                                SmallChange="1" LargeChange="3"
+                                VerticalAlignment="Center" Margin="0,0,8,0"
+                                ValueChanged="OnPreviewSliderChanged"
+                                AutomationProperties.AutomationId="SldHeavyMemSpan" />
+                        <TextBlock Grid.Column="2" x:Name="LblHeavyMemSpan" Width="76"
+                                   TextAlignment="Right" VerticalAlignment="Center"
+                                   Style="{StaticResource T.Caption}" />
+                    </Grid>
+
+                    <Grid Margin="0,2,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Style="{StaticResource Fld}" Text="宽度"
+                                   VerticalAlignment="Center" />
+                        <Slider Grid.Column="1" x:Name="SldHeavyWidth" Minimum="160" Maximum="640"
+                                IsSnapToTickEnabled="True" TickFrequency="16"
+                                SmallChange="16" LargeChange="80"
+                                VerticalAlignment="Center" Margin="0,0,8,0"
+                                ValueChanged="OnPreviewSliderChanged"
+                                AutomationProperties.AutomationId="SldHeavyWidth" />
+                        <TextBlock Grid.Column="2" x:Name="LblHeavyWidth" Width="76"
+                                   TextAlignment="Right" VerticalAlignment="Center"
+                                   Style="{StaticResource T.Caption}" />
+                    </Grid>
+
+                    <Grid Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Style="{StaticResource Fld}" Text="密度"
+                                   VerticalAlignment="Center" />
+                        <Slider Grid.Column="1" x:Name="SldHeavyFps" Minimum="1" Maximum="11"
+                                IsSnapToTickEnabled="True" TickFrequency="1"
+                                SmallChange="1" LargeChange="2"
+                                VerticalAlignment="Center" Margin="0,0,8,0"
+                                ValueChanged="OnPreviewSliderChanged"
+                                AutomationProperties.AutomationId="SldHeavyFps" />
+                        <TextBlock Grid.Column="2" x:Name="LblHeavyFps" Width="76"
+                                   TextAlignment="Right" VerticalAlignment="Center"
+                                   Style="{StaticResource T.Caption}" />
+                    </Grid>
+
+                    <Grid Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Style="{StaticResource Fld}" Text="线程"
+                                   VerticalAlignment="Center" />
+                        <Slider Grid.Column="1" x:Name="SldHeavyThreads" Minimum="1" Maximum="12"
+                                IsSnapToTickEnabled="True" TickFrequency="1"
+                                SmallChange="1" LargeChange="2"
+                                VerticalAlignment="Center" Margin="0,0,8,0"
+                                ValueChanged="OnPreviewSliderChanged"
+                                AutomationProperties.AutomationId="SldHeavyThreads" />
+                        <TextBlock Grid.Column="2" x:Name="LblHeavyThreads" Width="76"
+                                   TextAlignment="Right" VerticalAlignment="Center"
+                                   Style="{StaticResource T.Caption}" />
+                    </Grid>
+
+                    <Border Height="1" Background="{DynamicResource B.Border}" Margin="0,12,0,10" />
+                    <TextBlock Style="{StaticResource T.Caption}" Margin="0,0,0,0" TextWrapping="Wrap"
+                               Text="窄图 / 低密度 / 少线程：缓存文件更小、铺得更快、CPU 更平，代价是预览图更糙、拖动时跳动更粗。改完立刻按新设置重铺当前视频的缓存。" />
+
+                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                        <Button x:Name="BtnPreviewDefaults" Content="恢复默认" Style="{StaticResource Btn.Ghost}"
+                                Width="110" Margin="0,0,8,0" Click="OnPreviewDefaults"
+                                ToolTip="两套都恢复默认：普通 640 宽 / 10 帧每秒 / 线程不限 / 缓存区间 8 秒；大视频 640 宽 / 10 帧每秒 / 线程不限 / 缓存区间 2 秒"
+                                AutomationProperties.AutomationId="BtnPreviewDefaults" />
+                        <Button x:Name="BtnClearPreviewCache" Content="清空预览缓存" Style="{StaticResource Btn.Danger}"
+                                Width="140" Click="OnClearPreviewCache"
+                                AutomationProperties.AutomationId="BtnClearPreviewCache" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- ════════ 网络代理 ════════ -->
+            <Border x:Name="CardProxy" Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock x:Name="TtlProxy" Style="{StaticResource CardTitle}" Text="网络代理" />
+                    <CheckBox x:Name="ChkProxy" Content="启用代理（ffmpeg 拉取 m3u8 / 网络流时走代理）"
+                              Checked="OnOptionChanged" Unchecked="OnOptionChanged" />
+
+                    <Grid Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Style="{StaticResource Fld}" Text="代理地址" />
+                        <TextBox Grid.Column="1" x:Name="TxtProxy" TextChanged="OnProxyChanged" />
+                    </Grid>
+
+                    <TextBlock Style="{StaticResource T.Caption}" Margin="0,6,0,0" TextWrapping="Wrap"
+                               Text="起 ffmpeg 时注入 http_proxy / https_proxy 环境变量，等价于 cmd 的 set http_proxy=http://127.0.0.1:7897（命令行参数保持与旧版一致，不加任何东西）。留空或改回默认值即恢复默认，也可只填 127.0.0.1:7897。" />
+                </StackPanel>
+            </Border>
+
+            <!-- ════════ 快捷键 ════════ -->
+            <Border x:Name="CardHotkey" Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock x:Name="TtlHotkey" Style="{StaticResource CardTitle}"
+                               Text="快捷键（点右侧键位格 → 按下新键即可改，Esc 取消）" />
+                    <StackPanel x:Name="HotkeyPanel" />
+                    <TextBlock Style="{StaticResource T.Caption}" Margin="0,6,0,0"
+                               Text="只支持单键绑定；Shift 固定作为「一次 10 帧」的加速键，不参与绑定。" />
+                    <TextBlock x:Name="LblHotkeyHint" Style="{StaticResource T.Caption}" Margin="0,4,0,0"
+                               Foreground="{StaticResource B.TextDim}" TextWrapping="Wrap" />
+                    <Button x:Name="BtnResetHotkeys" Content="恢复默认快捷键" Width="140"
+                            HorizontalAlignment="Left" Margin="0,10,0,0" Click="OnResetHotkeys"
+                            AutomationProperties.AutomationId="BtnResetHotkeys" />
+                </StackPanel>
+            </Border>
+
+            <!-- ════════ 路径 ════════ -->
+            <Border x:Name="CardPaths" Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock x:Name="TtlPaths" Style="{StaticResource CardTitle}" Text="路径" />
+
+                    <Grid Margin="0,0,0,9">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Style="{StaticResource Fld}" Text="日志路径" />
+                        <TextBox Grid.Column="1" x:Name="TxtLogPath" TextChanged="OnLogPathChanged" />
+                    </Grid>
+
+                    <Grid Margin="0,0,0,9">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Style="{StaticResource Fld}" Text="图片缓存路径前缀" />
+                        <TextBox Grid.Column="1" x:Name="TxtPicPath" TextChanged="OnPicPathChanged" />
+                    </Grid>
+
+                    <TextBlock Style="{StaticResource T.Caption}"
+                               Text="留空或改回默认值即恢复默认（ffm-log.txt / screenffm）。" />
+
+                    <Button x:Name="BtnClearCache" Content="清空配置缓存" Style="{StaticResource Btn.Danger}"
+                            Width="140" HorizontalAlignment="Left" Margin="0,12,0,0" Click="OnClearCache"
+                            AutomationProperties.AutomationId="BtnClearCache" />
+                </StackPanel>
+            </Border>
+
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>
