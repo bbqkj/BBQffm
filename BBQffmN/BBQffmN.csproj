@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- 带 Windows 版本号是为了引入 WinRT 投影（读取播放器当前位置用的 SMTC）。
+         19041 = Win10 2004+，是这套 API 的稳妥下限；不改动任何 WPF 行为。 -->
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <!-- 二进制落在 bin\{Config}\net8.0-windows\，便于与 ffmpeg.exe/ffprobe.exe 同目录运行 -->
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <OutputPath>bin\$(Configuration)\net8.0-windows\</OutputPath>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>Ffm</RootNamespace>
+    <AssemblyName>ffm</AssemblyName>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyTitle>视频压缩工作台</AssemblyTitle>
+    <Product>ffm</Product>
+    <Version>2.0.0</Version>
+    <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <!-- 允许滚动到更高主版本的 .NET 桌面运行时 -->
+    <RollForward>LatestMajor</RollForward>
+  </PropertyGroup>
+
+  <!-- 可选：把 ffmpeg.exe / ffprobe.exe 放在项目根目录，构建时自动复制到输出目录。
+       本仓库不捆绑 FFmpeg 二进制，也可直接把两个 exe 放到 bin\Release\net8.0-windows\ 下。 -->
+  <ItemGroup>
+    <None Include="ffmpeg.exe" Condition="Exists('ffmpeg.exe')" Link="ffmpeg.exe" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="ffprobe.exe" Condition="Exists('ffprobe.exe')" Link="ffprobe.exe" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
+</Project>

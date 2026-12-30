@@ -1,0 +1,781 @@
+<Window x:Class="Ffm.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="视频压缩工作台"
+        Width="1144" Height="759" MinWidth="1060" MinHeight="640"
+        WindowStartupLocation="CenterScreen"
+        WindowStyle="None" ResizeMode="CanResize"
+        AllowsTransparency="True"
+        Background="Transparent"
+        FontFamily="{StaticResource UiFont}"
+        FontSize="{StaticResource FontSizeNormal}"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Ideal">
+
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="36" ResizeBorderThickness="6"
+                            CornerRadius="0" GlassFrameThickness="0"
+                            UseAeroCaptionButtons="False" />
+    </shell:WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <!-- 预览取点模式按钮（三·4：整排缩小一档） -->
+        <Style x:Key="SegBtn" TargetType="RadioButton">
+            <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Foreground" Value="{StaticResource B.TextDim}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="MinHeight" Value="22" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="bd" CornerRadius="{StaticResource R.Md}"
+                                Background="{DynamicResource B.SurfaceActive}"
+                                BorderBrush="{DynamicResource B.BorderStrong}" BorderThickness="1">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              Margin="8,2" TextElement.Foreground="{TemplateBinding Foreground}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource B.SurfaceHover}" />
+                                <Setter Property="Foreground" Value="{StaticResource B.Text}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{StaticResource B.Accent}" />
+                                <Setter TargetName="bd" Property="BorderBrush" Value="#FF6BA0FF" />
+                                <Setter Property="Foreground" Value="{StaticResource B.TextOnAccent}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Border BorderBrush="{DynamicResource B.Border}" BorderThickness="1"
+            Background="{DynamicResource B.WindowGradient}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="36" />
+                <!-- MinHeight=0：无边框窗口下若内容 DesiredSize 更大，Window 的 Width/Height
+                     会被顶开。这一行允许被压矮，极简模式才能把窗口缩到旧版尺寸。 -->
+                <RowDefinition Height="*" MinHeight="0" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- ════════════════ 标题栏 ════════════════ -->
+            <Grid Grid.Row="0" Background="Transparent" MouseLeftButtonDown="OnTitleBarDrag">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Margin="14,0,0,0" VerticalAlignment="Center">
+                    <Border Width="18" Height="18" CornerRadius="5" Background="{StaticResource B.AccentGradient}" />
+                    <TextBlock Text="视频压缩工作台" Margin="10,0,0,0" FontSize="12.5" FontWeight="SemiBold"
+                               VerticalAlignment="Center" />
+                    <Border Margin="10,0,0,0" Padding="7,1" CornerRadius="4"
+                            Background="{DynamicResource B.SurfaceActive}" VerticalAlignment="Center">
+                        <TextBlock x:Name="LblToolState" FontSize="11"
+                                   Foreground="{StaticResource B.TextDim}" />
+                    </Border>
+                    <!-- 编码徽标（R86，R88 起只看输入）：源文件的编码格式 + 编码器名，
+                         如「H.264 / AVC · x264」「H.265 / HEVC · NVENC（GPU）」。
+                         排在「ffmpeg 就绪」**后面**；没载入文件 / 探测不出编码时整块收起，
+                         标题栏保持原来的样子。悬浮提示由 UpdateCodecBadge 动态写入。 -->
+                    <Border x:Name="BdCodec" Margin="6,0,0,0" Padding="7,1" CornerRadius="4"
+                            Background="{DynamicResource B.SurfaceActive}" VerticalAlignment="Center"
+                            Visibility="Collapsed">
+                        <TextBlock x:Name="LblCodec" FontSize="11"
+                                   Foreground="{StaticResource B.TextDim}" />
+                    </Border>
+                </StackPanel>
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                    <!-- 窗口透明度拖拽条（R112）：拖到最左 30%、最右 100%，状态存注册表 WINDOW_OPACITY。
+                         放在标题栏右侧按钮组的最左边（Column 1 是留给拖窗的空白列，滑块占不到）。
+                         ⚠ 必须在 IsHitTestVisibleInChrome=True 的容器里，否则 WindowChrome 会把它
+                           当成拖窗区吞掉鼠标，滑块拖不动。 -->
+                    <Slider x:Name="SldOpacity" Style="{StaticResource Sld.Caption}"
+                            Width="88" Margin="0,0,10,0" VerticalAlignment="Center"
+                            Minimum="30" Maximum="100" Value="100"
+                            SmallChange="1" LargeChange="10"
+                            ValueChanged="OnOpacityChanged"
+                            AutomationProperties.AutomationId="SldOpacity"
+                            AutomationProperties.Name="窗口透明度"
+                            ToolTip="窗口透明度（左右拖动，30% ~ 100%）" />
+                    <!-- 极简模式：把整个界面按旧版的紧凑比例缩一档，窗口收到旧版客户区大小
+                         （739×418）。状态存注册表 COMPACT_MODE，启动时恢复。
+                         Click 覆盖鼠标；Checked/Unchecked 覆盖键盘空格与 UIA TogglePattern。 -->
+                    <ToggleButton x:Name="BtnCompact" Style="{StaticResource Btn.CaptionToggle}"
+                                  Margin="0,0,6,0" Click="OnToggleCompact"
+                                  Checked="OnCompactStateChanged" Unchecked="OnCompactStateChanged"
+                                  AutomationProperties.AutomationId="BtnCompact"
+                                  ToolTip="极简模式（紧凑布局，窗口缩到与旧版一致）">
+                        <Path Width="12" Height="12" Stretch="None"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
+                              StrokeThickness="1.1" StrokeLineJoin="Round"
+                              Data="M5.5,0.5 H0.5 V5.5 M6.5,11.5 H11.5 V6.5 M0.5,0.5 L5,5 M11.5,11.5 L7,7" />
+                    </ToggleButton>
+                    <!-- 窗口置顶：从「配置管理」页搬到标题栏，随手可切换（状态存注册表 TOP_MOST）。
+                         Click 覆盖鼠标；Checked/Unchecked 覆盖键盘空格与 UIA TogglePattern —— 两者共用幂等的处理。 -->
+                    <ToggleButton x:Name="BtnTopMost" Style="{StaticResource Btn.CaptionToggle}"
+                                  Margin="0,0,6,0" Click="OnToggleTopMost"
+                                  Checked="OnTopMostStateChanged" Unchecked="OnTopMostStateChanged"
+                                  AutomationProperties.AutomationId="BtnTopMost"
+                                  ToolTip="窗口置顶（点击切换）">
+                        <Path Width="12" Height="12" Stretch="None"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
+                              StrokeThickness="1.1" StrokeLineJoin="Round"
+                              Data="M0,1 H12 M6,11 V4 M2.5,7.5 L6,4 L9.5,7.5" />
+                    </ToggleButton>
+                    <!-- R114：收起 / 展开。收起后只留这条 36px 标题栏（+上下各 1 边框 = 38），
+                         再点一次恢复收起前的窗口高度。图标 ^ = 可收起，⌄ = 可展开。 -->
+                    <Button x:Name="BtnCollapse" Style="{StaticResource Btn.Caption}"
+                            Click="OnToggleCollapse"
+                            AutomationProperties.AutomationId="BtnCollapse"
+                            ToolTip="收起内容，只留标题栏（再点一次展开）">
+                        <Path x:Name="CollapseIcon" Data="M1,7 L6,2 L11,7"
+                              Stroke="{StaticResource B.TextDim}" StrokeThickness="1.2"
+                              StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                    </Button>
+                    <Button Style="{StaticResource Btn.Caption}" ToolTip="最小化" Click="OnMinimize">
+                        <Path Data="M0,0 H11" Stroke="{StaticResource B.TextDim}" StrokeThickness="1" />
+                    </Button>
+                    <Button x:Name="BtnMax" Style="{StaticResource Btn.Caption}" ToolTip="最大化" Click="OnMaximize">
+                        <Path Data="M0,0 H11 V11 H0 Z" Stroke="{StaticResource B.TextDim}" StrokeThickness="1" />
+                    </Button>
+                    <Button Style="{StaticResource Btn.Caption}" ToolTip="关闭" Click="OnClose">
+                        <Grid Width="11" Height="11">
+                            <Path Data="M0,0 L11,11" Stroke="{StaticResource B.TextDim}" StrokeThickness="1.2" />
+                            <Path Data="M11,0 L0,11" Stroke="{StaticResource B.TextDim}" StrokeThickness="1.2" />
+                        </Grid>
+                    </Button>
+                </StackPanel>
+            </Grid>
+
+            <!-- ════════════════ 主体 ════════════════ -->
+            <Grid x:Name="WorkGrid" Grid.Row="1" SizeChanged="OnWorkGridSizeChanged">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition x:Name="NavCol" Width="140" />
+                    <ColumnDefinition x:Name="MainCol" Width="*" MinWidth="420" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition x:Name="PreviewCol" Width="264" MinWidth="264" />
+                    <ColumnDefinition x:Name="SlicesCol" Width="Auto" MinWidth="0" />
+                    <!-- R111：右侧播放列表（可展开收起）。收起 = 0 宽，展开时只从主内容列里让，
+                         绝不改窗口宽度（红线）。 -->
+                    <ColumnDefinition x:Name="PlaylistCol" Width="0" />
+                </Grid.ColumnDefinitions>
+                <!-- 截点列宽度由代码按模式设定（见 ApplyCompactMode），
+                     显示时窗口同步向右加宽同样的量，保证「已有控件不动」。 -->
+
+                <!-- ── 左侧导航 ── -->
+                <Border x:Name="NavPane" Grid.Column="0" Background="{DynamicResource B.Panel}"
+                        BorderBrush="{DynamicResource B.Border}" BorderThickness="0,1,1,0">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <StackPanel x:Name="NavStack" Grid.Row="0" Margin="8,8">
+                            <RadioButton x:Name="NavCompress" Style="{StaticResource NavButton}" Tag="✂"
+                                         Content="压缩裁剪" IsChecked="True" Checked="OnNavChanged"
+                                         ToolTip="压缩裁剪"
+                                         AutomationProperties.AutomationId="NavCompress" />
+                            <RadioButton x:Name="NavBatch" Style="{StaticResource NavButton}" Tag="▤"
+                                         Content="批量处理" Checked="OnNavChanged"
+                                         ToolTip="批量处理"
+                                         AutomationProperties.AutomationId="NavBatch" />
+                            <RadioButton x:Name="NavQueue" Style="{StaticResource NavButton}" Tag="☰"
+                                         Content="任务队列" Checked="OnNavChanged"
+                                         ToolTip="任务队列"
+                                         AutomationProperties.AutomationId="NavQueue" />
+                            <!-- R93：画质评估（VMAF）—— 放在「任务队列」之后、「配置管理」之前 -->
+                            <RadioButton x:Name="NavVmaf" Style="{StaticResource NavButton}" Tag="◎"
+                                         Content="画质评估" Checked="OnNavChanged"
+                                         ToolTip="画质评估（VMAF）：拿原始视频当基准，给成品打一个 0~100 的客观分"
+                                         AutomationProperties.AutomationId="NavVmaf" />
+                            <RadioButton x:Name="NavConfig" Style="{StaticResource NavButton}" Tag="⚙"
+                                         Content="配置管理" Checked="OnNavChanged"
+                                         ToolTip="配置管理"
+                                         AutomationProperties.AutomationId="NavConfig" />
+                            <RadioButton x:Name="NavLog" Style="{StaticResource NavButton}" Tag="▦"
+                                         Content="执行日志" Checked="OnNavChanged"
+                                         ToolTip="执行日志"
+                                         AutomationProperties.AutomationId="NavLog" />
+                            <RadioButton x:Name="NavCommand" Style="{StaticResource NavButton}" Tag="⌘"
+                                         Content="自定义命令" Checked="OnNavChanged"
+                                         ToolTip="自定义命令"
+                                         AutomationProperties.AutomationId="NavCommand" />
+                        </StackPanel>
+
+                        <!-- 展开 / 收起导航栏：极简模式下只有图标，点这里把文字放出来。
+                             普通模式下隐藏（导航本来就是全宽带文字的）。 -->
+                        <Button x:Name="BtnNavExpand" Grid.Row="1" Margin="6,0,6,6" Height="24"
+                                Click="OnToggleNavExpand" Visibility="Collapsed"
+                                AutomationProperties.AutomationId="BtnNavExpand"
+                                ToolTip="展开 / 收起导航栏" />
+                    </Grid>
+                </Border>
+
+                <!-- ── 内容区 ── -->
+                <ContentControl Grid.Column="1" x:Name="PageHost" Margin="14,10,8,8"
+                                VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" />
+
+                <Border Grid.Column="2" Width="1" Background="{DynamicResource B.Border}" Margin="0,14,0,10" />
+
+                <!-- ── 右侧预览（普通模式：预览 → 媒体信息 → 截点 三张卡竖排，与 39 截图一致）── -->
+                <Grid x:Name="PreviewPane" Grid.Column="3" Margin="8,10,14,8">
+                    <!-- 三张卡竖排（对齐截图 39：预览 → 媒体信息 → 截点）。
+                         三·1（通用）：预览行用 `*` —— 列内一旦有富余高度，全部让给预览图往下占满；
+                         「媒体信息 / 截点」两张 Auto 卡先按内容拿高度，不会被挤掉（WPF 先量 Auto 再分 *）。 -->
+                    <Grid.RowDefinitions>
+                        <RowDefinition x:Name="PreviewRowTop" Height="*" MinHeight="150" />
+                        <RowDefinition x:Name="MediaRow" Height="Auto" />
+                        <RowDefinition x:Name="SlicesRowInline" Height="Auto" />
+                        <RowDefinition x:Name="PreviewSpacer" Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!-- 预览画面：骑线标题卡，与左侧卡片同款（标题行 = 裁剪切点卡的做法）。
+                         ⚠ 必须 `VerticalAlignment=Stretch`（默认）让 StageHost 拿到剩余高度；
+                         但 `StageHost` 的高度由下面这段「喂给画面」而不是无限拉伸 ——
+                         否则预览卡会把「媒体信息 / 截点」两张 Auto 卡挤出可视区（表现为截点卡不显示）。 -->
+                    <Border x:Name="CardPreview" Grid.Row="0" Style="{StaticResource Card.Group}" Margin="0,0,0,10"
+                            SizeChanged="OnStageSizeChanged">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" MinHeight="150" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <!-- 标题行：「预览」骑在卡片上边框线上（整行带负边距上移，子元素 Margin 归零） -->
+                            <!-- 标题行：「预览」骑在卡片上边框线上（整行带负边距上移，子元素 Margin 归零）。
+                                 ⚠️ 负上边距 -32 而不是其它标题同款的 -30：本行最高的子元素是 20px 的放大
+                                    按钮，把行撑得比文字行高一档，VerticalAlignment=Center 会让文字中心比
+                                    「卡片上边框线」低 ~2px —— 线就从「字的上部」划过去。多给 2px 正好补偿。
+                                 ⚠️⚠️ 骑线 = 标题行**故意探出卡片上边框**（-32 相对内容区顶 = 探出约 9px）。
+                                    探出的部分会被「卡片自己的 layout clip」裁掉，只要有东西把卡片的
+                                    desired 撑到超过它的实际高度就会触发 —— 症状是**有视频时「预览」只剩
+                                    下半截，没视频时正常**（R55 实测：有视频时 CardPreview desired 339.2
+                                    vs actual 329.6，正好差它的 10px 下边距）。
+                                    根因是 `Stage` 的显式尺寸把 desired 顶了上去，已在 StageHost 里用
+                                    `Canvas`（StageCanvas）隔断，详见那里的注释。**别再往这个方向加
+                                    「补底色」之类的招** —— R52 曾误判成「底色块不渲染」，白试一轮。 -->
+                            <Grid Grid.Row="0" x:Name="RowCapPreview" Margin="0,-32,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" x:Name="CapPreview"
+                                           Style="{StaticResource GroupCaption}" Margin="0"
+                                           Background="{DynamicResource B.Surface}"
+                                           HorizontalAlignment="Left" VerticalAlignment="Center" Text="预览" />
+                                <!-- 背景 = 卡片底色，用来盖掉标题行穿过的上边框线（与「裁剪区域」标题行同款做法） -->
+                                <TextBlock Grid.Column="1" x:Name="LblPreviewTime" HorizontalAlignment="Right"
+                                           Margin="0,0,6,0" VerticalAlignment="Center"
+                                           Background="{DynamicResource B.Surface}" Padding="6,0"
+                                           Style="{StaticResource T.Mono}" FontSize="11" />
+                                <!-- R111 播放列表开关：展开/收起右侧「同级目录视频」列表 -->
+                                <ToggleButton Grid.Column="2" x:Name="BtnPlaylist" Width="20" Height="20"
+                                              Style="{StaticResource Btn.CaptionToggle}" Padding="0"
+                                              Margin="0,0,4,0"
+                                              VerticalAlignment="Center"
+                                              Background="{DynamicResource B.Surface}"
+                                              Checked="OnPlaylistToggle" Unchecked="OnPlaylistToggle"
+                                              AutomationProperties.AutomationId="BtnPlaylist"
+                                              ToolTip="播放列表（当前文件夹里的视频）">
+                                    <Path Width="10" Height="8" Stretch="Fill"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
+                                          StrokeThickness="1.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                          Data="M0,0.6 H10 M0,4 H10 M0,7.4 H10" />
+                                </ToggleButton>
+                                <!-- 放大：隐藏取点按钮，令预览图填满整个预览框（两种模式通用）。
+                                     背景给足卡片底色，避免标题行/画面把它盖住导致点不到。 -->
+                                <ToggleButton Grid.Column="3" x:Name="BtnPreviewZoom" Width="20" Height="20"
+                                              Style="{StaticResource Btn.CaptionToggle}" Padding="0"
+                                              VerticalAlignment="Center"
+                                              Background="{DynamicResource B.Surface}"
+                                              Click="OnTogglePreviewZoom"
+                                              Checked="OnPreviewZoomStateChanged" Unchecked="OnPreviewZoomStateChanged"
+                                              AutomationProperties.AutomationId="BtnPreviewZoom"
+                                              ToolTip="放大预览（隐藏取点按钮，预览图填满整个预览框）">
+                                    <Path Width="9" Height="9" Stretch="None"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
+                                          StrokeThickness="1.1" StrokeLineJoin="Round"
+                                          Data="M4.5,0.5 H0.5 V4.5 M5.5,9.5 H9.5 V5.5 M0.5,0.5 L4,4 M9.5,9.5 L6,6" />
+                                </ToggleButton>
+                            </Grid>
+
+                            <Border Grid.Row="1" x:Name="StageHost" CornerRadius="8" ClipToBounds="True"
+                                    Background="{DynamicResource B.SurfaceSunken}"
+                                    BorderBrush="{DynamicResource B.Border}" BorderThickness="1"
+                                    MinHeight="150" SizeChanged="OnStageSizeChanged"
+                                    MouseWheel="OnPreviewWheel">
+                                <Grid>
+                                    <TextBlock x:Name="LblNoPreview" Text="载入文件后显示预览"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Style="{StaticResource T.Caption}" />
+                                    <!-- ⚠ R55：`Stage` 必须包在 `Canvas` 里。
+                                         `Canvas` 不参与测量（DesiredSize 恒为 0），所以被 LayoutStage 显式设过
+                                         Width/Height 的 `Stage` **不会**再把尺寸回传给卡片 —— 否则有视频时
+                                         卡片 desired 被撑到和实际一样高，连自己的 10px 下边距都塞不下 →
+                                         WPF 给卡片加 layout clip → 骑线标题探出卡片的那半截被裁掉
+                                         （症状：有视频时「预览」只剩下半截，没视频时正常）。
+                                         居中改由 LayoutStage 用 Canvas.SetLeft/SetTop 显式摆放。 -->
+                                    <Canvas x:Name="StageCanvas">
+                                        <Grid x:Name="Stage" Visibility="Collapsed">
+                                            <Image x:Name="ImgPreview" Stretch="Fill" Cursor="Cross"
+                                                   MouseLeftButtonDown="OnPreviewMouseDown"
+                                                   MouseMove="OnPreviewMouseMove"
+                                                   MouseLeftButtonUp="OnPreviewMouseUp" />
+                                        <Canvas x:Name="CropLayer" IsHitTestVisible="False">
+                                            <!-- 框选进行中的实时矩形（松手才落到裁剪参数上，中途不改任何参数） -->
+                                            <Rectangle x:Name="SelRect" Stroke="{StaticResource B.Accent}"
+                                                       StrokeThickness="1" StrokeDashArray="4 3"
+                                                       Fill="#334D8DFF" Visibility="Collapsed" />
+                                            <Rectangle x:Name="CropRect" Stroke="{StaticResource B.Red}"
+                                                       StrokeThickness="1.5" Fill="#33F87171" Visibility="Collapsed" />
+                                        </Canvas>
+                                    </Grid>
+                                    </Canvas>
+
+                                    <!-- 降级预览徽标（R59 / R60 改文案）：重视频（大像素率 / 单帧解码很贵）时出现。
+                                         覆盖在画面上，不参与布局 —— 所以极简 / 放大态都不用为它调尺寸。 -->
+                                    <Border x:Name="BdPreviewMode" Visibility="Collapsed"
+                                            HorizontalAlignment="Left" VerticalAlignment="Top"
+                                            Margin="6" Padding="7,2" CornerRadius="4"
+                                            Background="{DynamicResource B.AccentSoft}"
+                                            BorderBrush="{StaticResource B.Accent}" BorderThickness="1"
+                                            ToolTip="该视频分辨率 / 帧率较高，解一帧很慢。&#10;已自动切换为降级预览：拖动时不再解码，停稳后才补一帧精确图，&#10;并在后台把整片预解码进缓存 —— 优先保证 CPU 不被顶满。&#10;画面精度不变（松手后照常补抓精确帧）。">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock x:Name="LblPreviewMode" Text="降级预览"
+                                                       Style="{StaticResource T.Base}" FontSize="11"
+                                                       Foreground="{StaticResource B.Accent}" VerticalAlignment="Center"
+                                                       AutomationProperties.AutomationId="LblPreviewMode" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- 处理中：转圈遮罩（抓帧 / 探测期间显示，压在画面之上） -->
+                                    <Grid x:Name="PreviewBusy" Visibility="Collapsed"
+                                          Background="{DynamicResource B.Scrim}">
+                                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Grid Width="44" Height="44" HorizontalAlignment="Center">
+                                                <Ellipse Width="44" Height="44" Stroke="#3DFFFFFF" StrokeThickness="4" />
+                                                <Path Stroke="{StaticResource B.Accent}" StrokeThickness="4"
+                                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                      Data="M 22,2.5 A 19.5,19.5 0 0 1 41.5,22">
+                                                    <Path.RenderTransform>
+                                                        <RotateTransform x:Name="SpinRotate" CenterX="22" CenterY="22" />
+                                                    </Path.RenderTransform>
+                                                </Path>
+                                            </Grid>
+                                            <TextBlock x:Name="LblBusyText" Text="正在处理…" Margin="0,10,0,0"
+                                                       HorizontalAlignment="Center" FontSize="12"
+                                                       Foreground="#E6FFFFFF" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <!-- 预览缓存进度（R60）：右下角，覆盖层不参与布局。
+                                         放在转圈遮罩**之后** —— 铺缓存时遮罩可能还在，进度得压在它上面。
+                                         只在降级预览 + 开了预览缓存 + 还在铺的时候出现。
+                                         R73：旁边多一个「存入磁盘」—— 内存铺好（进度条带 ·内存）时点一下
+                                         就能把内存里的帧落成 .fpc，下次打开零解码。
+                                         R76：再左边多一个「全片内存缓存」—— 拖拽条上拖出来的缓存有
+                                         小缺口时点一下，把整片剩余缺口按取样网格铺进内存。 -->
+                                    <StackPanel HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                                Margin="6" Orientation="Horizontal">
+                                        <Button x:Name="BtnMemFullCache" Content="全片内存缓存"
+                                                Style="{StaticResource Btn.Ghost}"
+                                                Height="22" Padding="8,0" FontSize="11"
+                                                Margin="0,0,6,0" Click="OnStartMemoryFullCache"
+                                                ToolTip="把整片视频按取样网格全部铺进内存（只补现在缺的部分）。拖拽条上零散拖出来的缓存有小缺口，点一下就补满，右下角百分比到 100。"
+                                                Visibility="Collapsed"
+                                                AutomationProperties.AutomationId="BtnMemFullCache" />
+                                        <Button x:Name="BtnSaveMemCache" Content="存入磁盘"
+                                                Style="{StaticResource Btn.Ghost}"
+                                                Height="22" Padding="8,0" FontSize="11"
+                                                Margin="0,0,6,0" Click="OnSaveMemCacheToDisk"
+                                                ToolTip="把当前内存里的预览帧写入磁盘缓存（.fpc）。下次打开同一视频直接读盘，不再解码。"
+                                                Visibility="Collapsed"
+                                                AutomationProperties.AutomationId="BtnSaveMemCache" />
+                                        <Border x:Name="BdCacheProgress" Visibility="Collapsed"
+                                                Padding="7,2" CornerRadius="4"
+                                                Background="{DynamicResource B.Scrim}"
+                                                BorderBrush="{DynamicResource B.BorderStrong}" BorderThickness="1"
+                                                IsHitTestVisible="False"
+                                                ToolTip="后台预解码进度：铺完以后拖动就是读缓存，不再解码">
+                                            <TextBlock x:Name="LblCacheProgress" Text="缓存 0%"
+                                                       Style="{StaticResource T.Base}" FontSize="11"
+                                                       Foreground="{StaticResource B.Text}" VerticalAlignment="Center"
+                                                       AutomationProperties.AutomationId="LblCacheProgress" />
+                                        </Border>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <Grid Grid.Row="2" x:Name="RowPickMode" Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <!-- 三种互斥的取点模式：
+                                     框选（默认）= 唯一会同时改起点与终点的模式，必须拖出矩形才生效；
+                                     取起点 / 取终点 = 只改自己那一个点，绝不动另一个。 -->
+                                <RadioButton Grid.Column="0" x:Name="BtnPickBox" Style="{StaticResource SegBtn}"
+                                             Content="框选" IsChecked="True" Margin="0,0,3,0"
+                                             Checked="OnPickModeChanged"
+                                             AutomationProperties.AutomationId="BtnPickBox"
+                                             ToolTip="在右侧预览图上取点：&#10;选「框选」按住拖出矩形，一次设定起点与终点（单击不生效）；&#10;选「取起点」或「取终点」则仅改那一个点，不影响另一个。" />
+                                <RadioButton Grid.Column="1" x:Name="BtnPickStart" Style="{StaticResource SegBtn}"
+                                             Content="取起点" Margin="0,0,3,0"
+                                             Checked="OnPickModeChanged"
+                                             AutomationProperties.AutomationId="BtnPickStart"
+                                             ToolTip="只在点击处设定起点，不会改动终点" />
+                                <RadioButton Grid.Column="2" x:Name="BtnPickEnd" Style="{StaticResource SegBtn}"
+                                             Content="取终点"
+                                             Checked="OnPickModeChanged"
+                                             AutomationProperties.AutomationId="BtnPickEnd"
+                                             ToolTip="只在点击处设定终点，不会改动起点" />
+                            </Grid>
+                        </Grid>
+                    </Border>
+
+                    <!-- ════════ 媒体信息（普通模式：右侧第三张卡，与 39 截图一致）════════ -->
+                    <Border x:Name="CardMedia" Grid.Row="1" Style="{StaticResource Card.Group}" Margin="0,0,0,10">
+                        <StackPanel>
+                            <TextBlock x:Name="CapMedia" Style="{StaticResource GroupCaption}" Text="媒体信息"
+                                       HorizontalAlignment="Left" Margin="0,-30,0,8"
+                                       ToolTip="当前处理文件的信息：大小 / 尺寸 / 时长 / 选区。" />
+                            <TextBlock x:Name="LblMediaSize" Style="{StaticResource T.Caption}"
+                                       Text="大小：—" TextTrimming="CharacterEllipsis"
+                                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                            <TextBlock x:Name="LblMediaResolution" Style="{StaticResource T.Caption}" Margin="0,2,0,0"
+                                       Text="尺寸：—" TextTrimming="CharacterEllipsis"
+                                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                            <TextBlock x:Name="LblMediaDuration" Style="{StaticResource T.Caption}" Margin="0,2,0,0"
+                                       Text="时长：—" TextTrimming="CharacterEllipsis"
+                                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                            <TextBlock x:Name="LblMediaSelection" Style="{StaticResource T.Caption}" Margin="0,2,0,0"
+                                       Text="选区：—" TextTrimming="CharacterEllipsis"
+                                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 截点列表（普通模式：常驻在右侧第三张卡；极简模式：由代码搬到最右独立列） -->
+                    <Grid x:Name="SlicesInlineHost" Grid.Row="2">
+                    <!-- 截点列表 -->
+                    <Border x:Name="CardSlices" VerticalAlignment="Stretch" Style="{StaticResource Card.Group}" Margin="0,0,0,0">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <!-- 标题行整行上移：负边距与 GroupCaption 的 -30 对齐，
+                                 否则标题会顶在卡片上边框外沿、上半截被裁掉（"最上面的字看不见"）。
+                                 极简模式由代码改为 -4（顶在边框线上，不出卡），见 ApplyCompactMode 二·6。 -->
+                            <Grid Grid.Row="0" x:Name="RowSliceTitle" Margin="0,-30,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="LblSliceTitle" Grid.Column="0" Style="{StaticResource GroupCaption}"
+                                           Margin="0" Padding="0,0,8,0" VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis"
+                                           ToolTip="每行一段：左列是起点、右列是终点，点单元格可定位到该时间点。&#10;相邻两个截点组成一段，成对后可用下方按钮切片。"
+                                           Text="截点（每行一段）" />
+                                <!-- 背景 = 卡片底色，用来盖掉标题行穿过的上边框线 -->
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center"
+                                            Background="{DynamicResource B.Surface}">
+                                    <Button x:Name="BtnImportSlices" Content="导入" Margin="0,0,4,0"
+                                            Style="{StaticResource Btn.Tiny}" Click="OnImportSlices"
+                                            ToolTip="从文本文件导入截点（每行一个时间点，相邻两点为一段；支持逗号 / 制表符分隔与 # 注释）" />
+                                    <Button x:Name="BtnExportSlices" Content="导出" Margin="0,0,4,0"
+                                            Style="{StaticResource Btn.Tiny}" Click="OnExportSlices"
+                                            ToolTip="把当前截点列表导出为文本文件" />
+                                    <Button x:Name="BtnClearSlices" Content="清空" Style="{StaticResource Btn.Tiny}" Click="OnClearSlices"
+                                            AutomationProperties.AutomationId="BtnClearSlices"
+                                            ToolTip="清空全部截点" />
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- 每行一段：序号 │ 起点 │ 终点，竖线为列分隔栏、横线为行分隔栏，
+                                 两端配色与时间轴的起点 / 终点游标一致，方便对照查看 -->
+                            <!-- 拖拽重排宿主：列表与插入指示线同一个 Grid 单元，
+                                 外层空出 6/8 的上下间距（尺寸由代码统一覆盖，见 ApplyCompactMode ④） -->
+                            <Grid Grid.Row="1" x:Name="SliceListHost" Margin="0,6,0,8">
+                            <ListBox x:Name="LstSlices" MinHeight="128" MaxHeight="128"
+                                     Padding="0,4" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                     AllowDrop="True"
+                                     Drop="OnSliceListDrop" DragOver="OnSliceListDragOver"
+                                     DragLeave="OnSliceListDragLeave"
+                                     PreviewMouseLeftButtonDown="OnSliceListMouseDown"
+                                     PreviewMouseMove="OnSliceListMouseMove"
+                                     ToolTip="拖动行可调整顺序：拖到两行之间 = 插入到该位置（落单的行也能拖）。">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                        <Setter Property="Padding" Value="0" />
+                                        <Setter Property="Margin" Value="0" />
+                                        <Setter Property="Cursor" Value="Arrow" />
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderBrush="{DynamicResource B.BorderSoft}" BorderThickness="0,0,0,1"
+                                                Opacity="{Binding RowOpacity}">
+                                            <Grid Height="27">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="24" />
+                                                    <ColumnDefinition Width="1" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="1" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="22" />
+                                                </Grid.ColumnDefinitions>
+
+                                                <TextBlock Grid.Column="0" Text="{Binding IndexText}"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                           FontFamily="{StaticResource MonoFont}" FontSize="11"
+                                                           Foreground="{StaticResource B.TextFaint}" />
+
+                                                <Border Grid.Column="1" Background="{DynamicResource B.BorderSoft}"
+                                                        Margin="0,5" />
+
+                                                <!-- 起点格：整格可点。选中后高亮，并在格里右端浮出一个「只删这个起点」的 ✕。
+                                                     ⚠️ ✕ 必须是**同级覆盖层**，不能嵌进 Button 里 ——
+                                                     Button.Click 是冒泡路由事件，嵌进去点 ✕ 会连带触发整格的定位。
+                                                     让位靠 SliceCellStart 在选中态把右内边距放宽（2 → 16）。 -->
+                                                <Grid Grid.Column="2">
+                                                    <Button Click="OnSliceStartClick"
+                                                            Style="{StaticResource SliceCellStart}"
+                                                            AutomationProperties.AutomationId="{Binding StartId}"
+                                                            ToolTip="点击：选中这个起点，用左侧时间轴的「起点」游标同步改时间；再点一次取消选中">
+                                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                            <TextBlock Text="起" FontSize="10" VerticalAlignment="Center"
+                                                                       Foreground="#FF6BA0FF" Margin="0,0,5,0" />
+                                                            <TextBlock Text="{Binding Start}" VerticalAlignment="Center"
+                                                                       TextTrimming="CharacterEllipsis"
+                                                                       FontFamily="{StaticResource MonoFont}" FontSize="11.5"
+                                                                       Foreground="#FFA8C8FF" />
+                                                        </StackPanel>
+                                                    </Button>
+                                                    <Button Content="✕" Style="{StaticResource SlicePointDel}"
+                                                            HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                            Margin="0,0,1,0"
+                                                            Visibility="{Binding StartDelVis}"
+                                                            Click="OnSliceStartPointDelete"
+                                                            AutomationProperties.AutomationId="{Binding StartDelId}"
+                                                            ToolTip="只删除这个起点" />
+                                                </Grid>
+
+                                                <Border Grid.Column="3" Background="{DynamicResource B.BorderSoft}"
+                                                        Margin="0,5" />
+
+                                                <!-- 终点格：同上，选中后用时间轴的「终点」游标同步 -->
+                                                <Grid Grid.Column="4">
+                                                    <Button Click="OnSliceEndClick"
+                                                            Style="{StaticResource SliceCellEnd}"
+                                                            AutomationProperties.AutomationId="{Binding EndId}"
+                                                            ToolTip="点击：选中这个终点，用左侧时间轴的「终点」游标同步改时间；再点一次取消选中">
+                                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                            <TextBlock Text="止" FontSize="10" VerticalAlignment="Center"
+                                                                       Foreground="#FFB79CFA" Margin="0,0,5,0" />
+                                                            <TextBlock Text="{Binding EndText}" VerticalAlignment="Center"
+                                                                       TextTrimming="CharacterEllipsis"
+                                                                       FontFamily="{StaticResource MonoFont}" FontSize="11.5"
+                                                                       Foreground="#FFCBB6FF" />
+                                                        </StackPanel>
+                                                    </Button>
+                                                    <Button Content="✕" Style="{StaticResource SlicePointDel}"
+                                                            HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                            Margin="0,0,1,0"
+                                                            Visibility="{Binding EndDelVis}"
+                                                            Click="OnSliceEndPointDelete"
+                                                            AutomationProperties.AutomationId="{Binding EndDelId}"
+                                                            ToolTip="只删除这个终点" />
+                                                </Grid>
+
+                                                <!-- 定点删除：成对的行删掉这一段（起点 + 终点），落单的行只删那一个截点 -->
+                                                <Button Grid.Column="5" Click="OnSliceDeleteClick"
+                                                        Style="{StaticResource SliceDel}"
+                                                        AutomationProperties.AutomationId="{Binding DelId}"
+                                                        ToolTip="{Binding DelTip}"
+                                                        Content="✕" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+
+                            <!-- 拖拽插入位置指示线：覆盖在列表上，不参与命中测试 -->
+                            <Canvas x:Name="SliceDropLayer" IsHitTestVisible="False">
+                                <Border x:Name="SliceDropIndicator" Height="2" Visibility="Collapsed"
+                                        Background="{StaticResource B.Accent}" />
+                            </Canvas>
+                            </Grid>
+
+                            <StackPanel Grid.Row="2">
+                                <TextBlock x:Name="LblSliceHint" Style="{StaticResource T.Caption}"
+                                           TextWrapping="Wrap" Margin="0,0,0,8"
+                                           Text="在压缩裁剪页用「截点 +」添加时间点" />
+                                <!-- 一·1（R47）：两个切片按钮按内容自适应宽度、整组在截点卡内水平居中；
+                                     高度比标准按钮（30）矮一档 → 26，上下内边距同步收到 3，否则文字被裁。 -->
+                                <Grid HorizontalAlignment="Center">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0" x:Name="BtnMergeSlices" Content="切片并合并" Margin="0,0,4,0"
+                                            Style="{StaticResource Btn.Primary}" Click="OnMergeSlices"
+                                            Height="26" MinHeight="26" Padding="14,3"
+                                            ToolTip="把成对的截点各切一段，再拼成一个文件" />
+                                    <Button Grid.Column="1" x:Name="BtnSplitSlices" Content="单独切片" Margin="4,0,0,0"
+                                            Click="OnSplitSlices" Height="26" MinHeight="26" Padding="14,3"
+                                            ToolTip="把成对的截点各切一段，分别存到目标文件所在目录，不做合并" />
+                                </Grid>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    </Grid>
+                </Grid>
+
+                <!-- 截点列分隔线：只在「极简模式截点独立列」出现时显示 -->
+                <Border x:Name="SlicesSep" Grid.Column="4" Width="1" Background="{DynamicResource B.Border}"
+                        Margin="0,14,0,10" Visibility="Collapsed" />
+
+                <!-- 截点独立列（极简模式：点了「截点 +」后把 CardSlices 搬到这一列，
+                     窗口同步右扩，已有控件位置不动）。
+                     注：列号写 4 —— 原来写 5 是越界的（Grid 只有 5 列，WPF 会把它安排进最后一列 4），
+                     R111 新增播放列表列后 5 变成真列，写 4 才保持原来的渲染位置。 -->
+                <Grid x:Name="SlicesPane" Grid.Column="4" Margin="8,10,14,8" Visibility="Collapsed" />
+
+                <!-- ── R111 右侧播放列表（可展开收起）──
+                     收起时列宽 0、整块 Collapsed，一点空间都不占；展开时只从主内容列里让宽，
+                     窗口宽度绝不自动变（红线）。入口在预览标题行右边那个「☰」。 -->
+                <Border x:Name="PlaylistPane" Grid.Column="5" Visibility="Collapsed"
+                        Background="{DynamicResource B.Panel}"
+                        BorderBrush="{DynamicResource B.Border}" BorderThickness="1,1,0,0">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <!-- 标题行：播放列表 + 数量 + 收起 -->
+                        <Grid Grid.Row="0" Margin="10,9,7,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="播放列表" VerticalAlignment="Center"
+                                       FontSize="12" FontWeight="SemiBold"
+                                       Foreground="{StaticResource B.TextDim}" />
+                            <TextBlock Grid.Column="1" x:Name="LblPlaylistCount" VerticalAlignment="Center"
+                                       Margin="0,0,4,0" FontSize="11"
+                                       Foreground="{StaticResource B.TextDim}"
+                                       AutomationProperties.AutomationId="LblPlaylistCount" />
+                            <Button Grid.Column="2" x:Name="BtnPlaylistCollapse" Content="»"
+                                    Style="{StaticResource Btn.Tight}" Padding="0" Width="20" Height="20"
+                                    Click="OnPlaylistCollapse"
+                                    AutomationProperties.AutomationId="BtnPlaylistCollapse"
+                                    ToolTip="收起播放列表" />
+                        </Grid>
+
+                        <!-- 目录行：显示当前文件夹（告诉你「同级目录」是哪个） -->
+                        <TextBlock Grid.Row="1" x:Name="LblPlaylistDir" Margin="10,0,7,6"
+                                   FontSize="11" TextTrimming="CharacterEllipsis"
+                                   Foreground="{StaticResource B.TextFaint}"
+                                   AutomationProperties.AutomationId="LblPlaylistDir" />
+
+                        <ListBox Grid.Row="2" x:Name="LstPlaylist" Margin="6,0,6,8"
+                                 Background="Transparent" BorderThickness="0" Padding="0,2"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                 SelectionChanged="OnPlaylistSelectionChanged"
+                                 AutomationProperties.AutomationId="LstPlaylist"
+                                 ToolTip="同一文件夹里的视频。点一下切过去（等价重新选择文件）。">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" x:Name="Idx" Text="{Binding Index}" Width="24"
+                                                   VerticalAlignment="Top" Margin="0,1,0,0"
+                                                   FontSize="11" Foreground="{StaticResource B.TextFaint}" />
+                                        <StackPanel Grid.Column="1">
+                                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"
+                                                       FontSize="12" />
+                                            <TextBlock Text="{Binding Meta}" TextTrimming="CharacterEllipsis"
+                                                       FontSize="10.5" Margin="0,1,0,0"
+                                                       Foreground="{StaticResource B.TextFaint}" />
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Grid>
+                </Border>
+
+            </Grid>
+
+            <!-- ════════════════ 状态栏 ════════════════ -->
+            <Border x:Name="StatusPane" Grid.Row="2" Background="{DynamicResource B.Panel}"
+                    BorderBrush="{DynamicResource B.Border}" BorderThickness="0,1,0,0">
+                <Grid Margin="14,7" Height="22">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="180" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- 媒体信息：大小 / 尺寸 / 时长 / 选区 收到状态栏这一行，
+                         与「进度 / 百分比 / 详情」同排（用户要求：放到进度条那一栏）。 -->
+                    <TextBlock Grid.Column="0" Text="进度" Style="{StaticResource T.Caption}"
+                               VerticalAlignment="Center" Margin="0,0,10,0" />
+                    <ProgressBar Grid.Column="1" x:Name="BarProgress" VerticalAlignment="Center" Height="8" />
+                    <TextBlock Grid.Column="2" x:Name="LblPercent" Text="0%" VerticalAlignment="Center"
+                               Margin="10,0,0,0" FontSize="11.5" FontWeight="SemiBold" />
+                    <TextBlock Grid.Column="3" x:Name="LblDetail" Style="{StaticResource T.Caption}"
+                               VerticalAlignment="Center" Margin="16,0,0,0"
+                               TextTrimming="CharacterEllipsis" />
+                    <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center">
+                        <!-- 二·4：媒体信息四项悬浮时**一起显示**（不是鼠标停在哪个上只显示那一个）。
+                             四项的 ToolTip 都绑到同一个隐藏载体 MediaTip 的组合文本上，
+                             代码在任一项变化时刷新 MediaTip.Text（见 UpdateMediaTip）。 -->
+                        <TextBlock x:Name="LblSize" Style="{StaticResource T.Caption}" Text="大小：—"
+                                   ToolTip="{Binding Text, ElementName=MediaTip}" />
+                        <TextBlock x:Name="LblResolution" Style="{StaticResource T.Caption}" Margin="12,0,0,0"
+                                   Text="尺寸：—"
+                                   ToolTip="{Binding Text, ElementName=MediaTip}" />
+                        <TextBlock x:Name="LblDuration" Style="{StaticResource T.Caption}" Margin="12,0,0,0"
+                                   Text="时长：—"
+                                   ToolTip="{Binding Text, ElementName=MediaTip}" />
+                        <TextBlock x:Name="LblSelection" Style="{StaticResource T.Caption}" Margin="12,0,0,0"
+                                   Text="选区：—"
+                                   ToolTip="{Binding Text, ElementName=MediaTip}" />
+                        <!-- 组合文本的真实载体：不显示，只为上面四项提供 ToolTip 内容 -->
+                        <TextBlock x:Name="MediaTip" Visibility="Collapsed" Text="" />
+                        <TextBlock x:Name="LblStatus" Style="{StaticResource T.Caption}" Margin="16,0,0,0"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</Window>
